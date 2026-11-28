@@ -104,4 +104,16 @@
 
 @media(max-width:700px){.stats-row{grid-template-columns:repeat(2,minmax(0,1fr))}.stat:nth-child(3){border-left:0}.stat:nth-child(n+3){border-top:1px solid var(--line)}}
 
-.manual-card{padding:20px;border:1px solid var(--line,#ddd);border-radius:18px;background:white}.manual-card p{font-size:13px}.manual-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.manual-pad button{min-height:48px;touch-action:none;user-select:none}.manual-pad [data-drive="forward"]{grid-column:2}.manual-pad [data-drive="left"]{grid-column:1}.manual-pad [data-drive="backward"]{grid-column:2}.manual-pad .pressed{background:#176e63;color:white}
+.manual-controls{margin-top:20px;padding-top:18px;border-top:1px solid var(--line);text-align:center}
+.manual-controls h2{margin:0;font-size:14px;font-weight:650}
+.manual-controls p{margin:6px 0 12px;font-size:12px;line-height:1.5;color:var(--muted)}
+.manual-pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:". forward ." "left stop right" ". backward .";gap:8px;max-width:280px;margin:0 auto}
+.manual-pad button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;min-height:60px;padding:8px 4px;border:1px solid var(--line);border-radius:10px;background:var(--soft-green);color:var(--green);font-size:11px;font-weight:600;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.manual-pad button>span:first-child{font-size:23px;line-height:1}
+.manual-pad [data-drive="forward"]{grid-area:forward}.manual-pad [data-drive="backward"]{grid-area:backward}.manual-pad [data-drive="left"]{grid-area:left}.manual-pad [data-drive="right"]{grid-area:right}
+.manual-pad #manual-stop{grid-area:stop;background:#f7ece9;color:#93483e;border-color:#e6c9c2}
+.manual-pad .pressed{background:var(--green);color:var(--white);border-color:var(--green)}
+.manual-controls #manual-status{margin:12px 0 0;overflow-wrap:anywhere}
+
+.robot-card .secondary-controls{grid-template-columns:repeat(3,minmax(0,1fr))}
+.robot-card .secondary-controls button{flex-direction:column;gap:4px;min-width:0;min-height:48px}

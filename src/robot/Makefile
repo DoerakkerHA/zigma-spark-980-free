@@ -160,3 +160,10 @@ test-manual-web:
 	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DNOR_EMBED tests/test_manual_web.c src/zigma_nor_backup.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-manual-web
 	build/tests/test-manual-web
 	node ../../installer/tests/test_manual_web.js
+
+.PHONY: test-web-dock
+test-web-dock:
+	mkdir -p build/tests
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DNOR_EMBED tests/test_web_dock.c src/zigma_nor_backup.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-web-dock
+	build/tests/test-web-dock
+	node ../../installer/tests/test_web_dock.js

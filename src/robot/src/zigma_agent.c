@@ -377,7 +377,8 @@ static bool issue(const char *action,cJSON *body,char *err,size_t cap) {
   if(!strcmp(action,"area_clean")&&area_bin)return issue_area(body,err,cap);
   if(!strcmp(action,"set_forbidden")&&zones_bin)return issue_zones(body,err,cap);
   if(!basic||!control_bin){snprintf(err,cap,"This feature has no real adapter yet");return false;}
-  cJSON *baseline=status_json();char level[2]={(char)('0'+power),0};char *argv[]={(char*)control_bin,(char*)action,cleaning?level:NULL,NULL};if(run_process(argv,NULL,0)){cJSON_Delete(baseline);snprintf(err,cap,"Local control failed or timed out");return false;}
+  cJSON *baseline=status_json();char level[2]={(char)('0'+power),0};char *argv[]={(char*)control_bin,(char*)action,cleaning?level:NULL,NULL};/* Dock can include the guarded wake sequence (up to 13.5 s). */
+  if(run_process_timed(argv,NULL,0,!strcmp(action,"dock")?20:4)){cJSON_Delete(baseline);snprintf(err,cap,"Local control failed or timed out");return false;}
   cf_begin(action,baseline);cJSON_Delete(baseline);
   event("command","Command dispatched to local control; waiting for robot feedback");return true;
  }
@@ -889,6 +890,12 @@ static void api(int fd,const char *method,const char *url,const char *body,const
  }
  cJSON_Delete(input);error_response(fd,404,"Ruta no disponible");
 }
+static void client_timeouts(int fd){
+ /* An idle speculative browser connection must not block live renewals. */
+ struct timeval timeout={mw_pid?0:3,mw_pid?100000:0};
+ setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout));
+ setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));
+}
 static void handle(int fd){
  static char req[720897];const size_t request_limit=sizeof(req)-1;size_t used=0;char *boundary=NULL;long length=0;bool parsed=false;
  while(used<request_limit){ssize_t n=recv(fd,req+used,request_limit-used,0);if(n<=0)return;used+=(size_t)n;req[used]=0;
@@ -906,6 +913,7 @@ static void handle(int fd){
  if(strcmp(method,"GET")){
   char type[128],marker[16];if(!header_value(req,"Content-Type",type,sizeof(type))||strncmp(type,"application/json",16)||!header_value(req,"X-Zigma-Request",marker,sizeof(marker))||strcmp(marker,"1")){error_response(fd,415,"JSON and X-Zigma-Request are required");return;}
  }
+ if(is_api&&mw_pid&&strncmp(url,"/api/manual/",12)&&strcmp(url,"/api/status")&&strcmp(url,"/api/events")){error_response(fd,409,"Manual control is active; release before other operations");return;}
  if(is_api){size_t offset=(size_t)(boundary-req)+4;if(offset+(size_t)length>used){error_response(fd,400,"Cuerpo incompleto");return;}boundary[4+length]=0;api(fd,method,url,boundary+4,req);return;}
  if(strcmp(method,"GET")){error_response(fd,405,"Method not allowed");return;}
  const char *file=NULL,*type=NULL;
@@ -969,6 +977,6 @@ int main(int argc,char **argv){
  signal(SIGINT,stop);signal(SIGTERM,stop);signal(SIGPIPE,SIG_IGN);listener=socket(AF_INET,SOCK_STREAM|SOCK_CLOEXEC,0);if(listener<0)fatal("socket");int one=1;setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one));struct sockaddr_in a={.sin_family=AF_INET,.sin_port=htons((unsigned short)port)};if(inet_pton(AF_INET,bind_ip,&a.sin_addr)!=1){fprintf(stderr,"IPv4 listen address required\n");return 2;}
  if(bind(listener,(struct sockaddr*)&a,sizeof(a))||listen(listener,8))fatal("listen");
  printf("Zigma Free · %s · %s\nhttp://%s:%d\n",robot,mode,bind_ip,port);fflush(stdout);
- while(running){manual_web_tick();if(nor_pid>0&&waitpid(nor_pid,NULL,WNOHANG)==nor_pid)nor_pid=0;tg_tick();fd_set rd;FD_ZERO(&rd);FD_SET(listener,&rd);struct timeval tv={1,0};if(select(listener+1,&rd,NULL,NULL,&tv)<=0)continue;int fd=accept(listener,NULL,NULL);if(fd<0)continue;if(fcntl(fd,F_SETFD,FD_CLOEXEC)){close(fd);continue;}struct timeval timeout={3,0};setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout));setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));handle(fd);close(fd);}
+ while(running){manual_web_tick();if(nor_pid>0&&waitpid(nor_pid,NULL,WNOHANG)==nor_pid)nor_pid=0;if(!mw_pid)tg_tick();fd_set rd;FD_ZERO(&rd);FD_SET(listener,&rd);struct timeval tv={1,0};if(select(listener+1,&rd,NULL,NULL,&tv)<=0)continue;int fd=accept(listener,NULL,NULL);if(fd<0)continue;if(fcntl(fd,F_SETFD,FD_CLOEXEC)){close(fd);continue;}client_timeouts(fd);handle(fd);close(fd);}
  manual_web_release();tg_stop();close(listener);cJSON_Delete(state);close(lock);return 0;
 }

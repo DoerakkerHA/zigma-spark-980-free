@@ -241,3 +241,50 @@ Ctrl+C stopped the robot. These are user-observed physical results on Caccamora,
 not an identified MCU release opcode or validation on other firmware profiles.
 The new web pad and agent V1.40 have only been tested locally and have not been
 installed on the robot.
+
+## V1.34 CLI / V1.41 agent: admission, Wake and renewal scheduling
+
+Web directions are admitted only in awake `Standby`, with NoError and recent
+observer cache/native-link timestamps. The server checks this independently of
+the disabled browser buttons. Admission applies when starting; an existing
+manual session can continue in DirectionControl. Stop remains available during
+that session. `Wake` is a separate, explicit button, admitted in Hibernating
+only. It invokes the existing guarded `zigmactl wake`; the browser waits up to
+25 seconds and refreshes status before enabling directions. No automatic retry.
+
+Web absolute renewal expiry is now 1.5 seconds in both agent and CLI. Explicit
+release still closes the pipe immediately; lost connection expires without an
+automatic restart. The legacy dot protocol retains a 750 ms renewal. Renewal
+errors now distinguish expiry, an ended worker and sequence mismatch.
+
+While manual control is active, HTTP receive/send timeouts are 100 ms instead
+of 3 seconds so an idle browser preconnection cannot hold the event loop for
+longer than the lease. Slow non-manual API operations are refused, while status
+and events remain readable; Telegram ticks resume after the session ends.
+The browser suspends background status/map/event/lidar rendering while held,
+renews every 100 ms and retains the reason for an unexpected stop.
+
+The prior user trial still expired after the browser-only change (38 accepted
+renewals, worker exit 0). Server reads measured 12–52 ms, but those observations
+do not establish the cause of the user's delay. Tests cover 650 ms renewal
+spacing, expiry/replay, a socket that sends no request, all blocked start modes,
+synthetic Wake, and the CLI absolute deadline bounds. Physical validation of
+these changes remains pending.
+
+## V1.42 agent: allow Dock to complete automatic wake
+
+Web Dock previously used a 4-second subprocess timeout, shorter than the wake
+sequence's minimum confirmation time (5.5 seconds). The browser also expired
+its request at 6.5 seconds. Dock now allows 20 seconds in the agent and 25 seconds
+in the browser, matching the explicit Wake action's budgets. Other basic
+commands retain their existing timeouts. Dispatch is attempted once and errors
+still propagate; successful dispatch does not claim arrival at the dock.
+A host-only fake adapter taking 7 seconds verifies the regression without
+executing robot commands.
+
+### Web validation by the user (2026-11-28)
+
+The user confirmed the web controls worked after the V1.41 agent / V1.34 CLI
+updates, except Dock from sleep. After installing V1.42 and refreshing the web,
+the user confirmed that Dock from sleep also worked. These observations apply
+to Caccamora; no cross-profile physical validation is implied.

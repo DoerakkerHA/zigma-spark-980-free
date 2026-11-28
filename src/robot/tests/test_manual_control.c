@@ -165,6 +165,8 @@ int main(void){
  assert(write(pipes[1],"!",1)==1);assert(manual_lease_native(&expires)==2);
  assert(write(pipes[1],"x",1)==1);assert(manual_lease_native(&expires)==-1);
  char packet[18];snprintf(packet,sizeof packet,"@%016llx",(unsigned long long)(ms+500));assert(write(pipes[1],packet,17)==17);assert(manual_lease_native(&expires)==1&&expires>nav_clock());
+ snprintf(packet,sizeof packet,"@%016llx",(unsigned long long)(ms+1400));assert(write(pipes[1],packet,17)==17);assert(manual_lease_native(&expires)==1);
+ snprintf(packet,sizeof packet,"@%016llx",(unsigned long long)(ms+1600));assert(write(pipes[1],packet,17)==17);assert(manual_lease_native(&expires)==-1);
  snprintf(packet,sizeof packet,"@%016llx",(unsigned long long)(ms));assert(write(pipes[1],packet,17)==17);assert(manual_lease_native(&expires)==2);
  assert(write(pipes[1],".",1)==1);close(pipes[1]);assert(manual_lease_native(&expires)==2);assert(dup2(saved,0)>=0);close(saved);close(pipes[0]);
  unlink(statusfile);unlink(gate);unlink(lock);assert(!rmdir(dir));puts("manual-control tests PASS");return 0;

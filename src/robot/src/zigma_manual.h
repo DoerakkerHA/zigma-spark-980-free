@@ -1,5 +1,6 @@
 /* Timed/leased manual control. Native queue exit; no SPI RX-to-TX replay. */
 #include <dirent.h>
+#include "zigma_manual_lease.h"
 #include <limits.h>
 #include "zigma_app_profile.h"
 #include "zigma_native_identity.h"
@@ -180,7 +181,7 @@ static int manual_lease_native(double *expires) {
             for(int i=1;i<17;i++){unsigned digit;if(b[i]>='0'&&b[i]<='9')digit=b[i]-'0';else if(b[i]>='a'&&b[i]<='f')digit=b[i]-'a'+10;else return -1;expiry=(expiry<<4)|digit;}
             double deadline=expiry/1000.0,now=nav_clock();
             if(deadline<=now)return 2;
-            if(deadline>now+0.75)return -1;
+            if(deadline>now+MANUAL_WEB_LEASE_SECONDS)return -1;
             *expires=deadline;return 1;
         }
         if(n>16)return -1;
@@ -250,7 +251,7 @@ static int manual_run(const char *work,int milliseconds,bool held) {
     if(sigaction(SIGINT,&sa,&oldint)){flock(fd,LOCK_UN);goto done;}
     if(sigaction(SIGTERM,&sa,&oldterm)){sigaction(SIGINT,&oldint,NULL);flock(fd,LOCK_UN);goto done;}
     if(sigaction(SIGHUP,&sa,&oldhup)){sigaction(SIGINT,&oldint,NULL);sigaction(SIGTERM,&oldterm,NULL);flock(fd,LOCK_UN);goto done;}
-    double until=(milliseconds<0&&!held?INFINITY:nav_clock()+(held?0.75:milliseconds/1000.0)),next=0,next_sample=0;bool renewed=!held,sent=false,started=false,requested=false;
+    double until=(milliseconds<0&&!held?INFINITY:nav_clock()+(held?MANUAL_WEB_LEASE_SECONDS:milliseconds/1000.0)),next=0,next_sample=0;bool renewed=!held,sent=false,started=false,requested=false;
     flock(fd,LOCK_UN);rc=0;
     while(nav_clock()<until&&!nav_cancelled){
         if(held){int lease=manual_lease(&until);if(lease==2)break;if(lease<0){rc=2;break;}if(lease==1)renewed=true;}

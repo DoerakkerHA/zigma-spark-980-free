@@ -1,4 +1,5 @@
 'use strict';
+let manualHolding=false;
 const $ = id => document.getElementById(id);
 const icons = {
  wifi:'<path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8 16a6 6 0 0 1 8 0"/><circle cx="12" cy="20" r=".5"/>',
@@ -39,7 +40,7 @@ const states = {charging:['At the dock','Ready for the next clean'],PileCharging
   idle:['Ready','Ready to start'],Standby:['Standby','Waiting for a command'],unknown:['Unconfirmed state','Waiting for recent robot data']};
 function toast(message) { $('toast').textContent=message; $('toast').classList.remove('hidden'); clearTimeout(toast.timer); toast.timer=setTimeout(()=>$('toast').classList.add('hidden'),4200); }
 const laserView={frame:null,received:0,error:'',timer:null,busy:false,generation:0,mode:'fixed',overlay:true,disconnected:false};
-function laserVisible(){return app.page==='control'&&app.mapView==='laser'&&!document.hidden&&Boolean(app.key);}
+function laserVisible(){return !manualHolding&&app.page==='control'&&app.mapView==='laser'&&!document.hidden&&Boolean(app.key);}
 function laserState(frame,elapsed=0){
  if(!frame?.available||!Array.isArray(frame.ranges_mm)||frame.ranges_mm.length!==360||!frame.ranges_mm.every(v=>Number.isInteger(v)&&v>=0&&v<=100000)||!Number.isFinite(frame.read_age_ms)||frame.read_age_ms<0||elapsed<0||frame.read_age_ms+elapsed>3000)return 'unavailable';
  return Number.isFinite(frame.change_age_ms)&&frame.change_age_ms>=0&&frame.change_age_ms+elapsed<=3000?'changing':'cached';
@@ -118,7 +119,7 @@ async function api(url, options={}) {
   const headers={'Content-Type':'application/json','X-Zigma-Request':'1',...options.headers};
   if(app.key) headers.Authorization=`Bearer ${app.key}`;
   if(url==='/api/map'&&app.mapTag)headers['If-None-Match']=app.mapTag;
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),6500);
+  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),options.timeoutMs||6500);
   let response;try { response=await fetch(url,{...options,headers,signal:controller.signal}); } finally { clearTimeout(timer); }
   if(response.status===304&&url==='/api/map'&&app.map)return app.map;
   const value=await response.json();
@@ -149,6 +150,7 @@ function renderBrand(){
  document.title=`${name} - ${app.status.robot}`;
 }
 function renderStatus() {
+ manualPad.update();
  const s=app.status;if(!s)return;
  if(s.map_reset_pending){if(app.activeArea){app.activeArea=null;saveArea();}app.selection=null;app.pendingZones=null;app.mapTag=null;app.map={available:false,reset_pending:true,warning:s.map_restore?'Master restoration pending. Waiting for native confirmation and a new map.':'Clear request recorded. Waiting for a new robot map.'};if(app.tool!=='pan')setTool('pan');}
  const area=nextAreaState(app.activeArea,s);if(area!==app.activeArea){app.activeArea=area;saveArea();drawMap();}
@@ -196,7 +198,7 @@ function sTime(){return app.status?.server_time || Math.floor(Date.now()/1000);}
 function unit(text) { const el=document.createElement('small');el.textContent=text;return el; }
 async function sendCommand(action,extra={}) {
  if(app.busy)return;app.busy=true;renderStatus();
- try { const result=await api('/api/commands',{method:'POST',body:JSON.stringify({action,...extra})});
+ try { const result=await api('/api/commands',{method:'POST',body:JSON.stringify({action,...extra}),timeoutMs:action==='dock'?25000:6500});
   if(action!=='setfan')app.pending=result.result==='simulated'||action==='set_forbidden'?null:{action,at:result.dispatched_at || sTime()};
   if(action==='area_clean'){app.activeArea={rect:{...extra.rect},context:extra.map_context,at:result.dispatched_at||sTime(),started:result.result==='simulated',locked:true};saveArea();setTool('pan');}
   const message=result.result==='simulated'?'Done · simulated action':action==='setfan'?'Fan power sent. Cleaning mode unchanged.':'Command dispatched. Waiting for robot feedback.';
@@ -205,8 +207,8 @@ async function sendCommand(action,extra={}) {
  } catch(error) { $('command-result').textContent=error.message;$('command-result').classList.remove('hidden');showError(error);return false; } finally { app.busy=false;renderStatus(); }
 }
 async function refresh() {
- if(app.apiBusy)return;app.apiBusy=true;
- try { const previousDisplay=displayedMap();const previous=app.map;const previousPose=app.status?.navigation_pose;const status=await api('/api/status');const map=app.page==='control'&&(app.mapView!=='laser'||laserView.overlay)?await api('/api/map'):app.map;app.status=status;app.map=map;app.connected=true;if(app.mapView==='detailed')await loadDetailedMap();const nextDisplay=displayedMap();if(previousDisplay.geometry!==nextDisplay.geometry||JSON.stringify(mapContext(previousDisplay.map))!==JSON.stringify(mapContext(nextDisplay.map)))app.view={zoom:1,panX:0,panY:0};if(displayedMap().geometry&&app.tool!=='pan')setTool('pan');
+ if(manualHolding||app.apiBusy)return;app.apiBusy=true;
+ try { const previousDisplay=displayedMap();const previous=app.map;const previousPose=app.status?.navigation_pose;const status=await api('/api/status');if(manualHolding)return;const map=app.page==='control'&&(app.mapView!=='laser'||laserView.overlay)?await api('/api/map'):app.map;if(manualHolding)return;app.status=status;app.map=map;app.connected=true;if(app.mapView==='detailed')await loadDetailedMap();const nextDisplay=displayedMap();if(previousDisplay.geometry!==nextDisplay.geometry||JSON.stringify(mapContext(previousDisplay.map))!==JSON.stringify(mapContext(nextDisplay.map)))app.view={zoom:1,panX:0,panY:0};if(displayedMap().geometry&&app.tool!=='pan')setTool('pan');
   if(app.selection&&JSON.stringify(app.selectionContext)!==JSON.stringify(mapContext(map))){app.selection=null;app.drag=null;app.selectionContext=null;renderSelection();toast('The map changed. Draw the area again.');}
   updateZoneFeedback();
   if(app.tool==='zone'&&app.selection&&app.zoneBase&&zoneSignature(app.zoneBase)!==zoneSignature(map?.zones||[])){setTool('pan');toast('Zones changed on the robot. Select again.');}
@@ -251,7 +253,8 @@ async function loadCleaningReports() {
  if(data.integrity_errors||data.unassociated_records){const note=document.createElement('p');note.textContent='Some records could not be associated reliably; they are not shown as completed reports.';host.append(note);}
 }
 async function loadEvents() {
- const data=await api('/api/events');app.events=data.items;$('recent-events').replaceChildren(...data.items.slice(0,2).map(e=>eventElement(e,true)));
+ if(manualHolding)return;
+ const data=await api('/api/events');if(manualHolding)return;app.events=data.items;$('recent-events').replaceChildren(...data.items.slice(0,2).map(e=>eventElement(e,true)));
  $('activity-list').replaceChildren(...data.items.map(e=>eventElement(e)));app.lastEvents=Date.now();if(app.page==='activity')await loadCleaningReports();
 }
 function daySummary(days) {
@@ -495,7 +498,7 @@ $('copy-cron').addEventListener('click',async()=>{try{await navigator.clipboard.
 $('access-button').addEventListener('click',()=>$('access-dialog').showModal());$('close-access').addEventListener('click',()=>$('access-dialog').close());
 $('clear-access').addEventListener('click',()=>{app.key='';laserSchedule();sessionStorage.removeItem('zigma-key');$('access-key').value='';$('access-dialog').close();refresh();});
 $('access-form').addEventListener('submit',async event=>{event.preventDefault();app.key=$('access-key').value.trim();try{await api('/api/status');sessionStorage.setItem('zigma-key',app.key);laserSchedule();$('access-error').classList.add('hidden');$('access-dialog').close();await refresh();await loadSchedules();await loadEvents();}catch(error){$('access-error').textContent=error.message;$('access-error').classList.remove('hidden');}});
-async function poll() {const started=Date.now();if(!document.hidden){await refresh();if(Date.now()-app.lastEvents>7000)await loadEvents().catch(()=>{});}setTimeout(poll,Math.max(250,2500-(Date.now()-started)));}
+async function poll() {const started=Date.now();if(!document.hidden&&!manualHolding&&!app.busy){await refresh();if(!manualHolding&&!app.busy&&Date.now()-app.lastEvents>7000)await loadEvents().catch(()=>{});}setTimeout(poll,Math.max(250,2500-(Date.now()-started)));}
 document.addEventListener('visibilitychange',()=>{laserSchedule();if(!document.hidden)refresh();});
 $('laser-overlay').addEventListener('click',()=>{laserView.overlay=!laserView.overlay;drawMap();if(laserView.overlay)refresh();});
 $('laser-rotate').addEventListener('click',()=>{laserView.mode=laserView.mode==='fixed'?'robot':'fixed';drawMap();});
@@ -771,7 +774,13 @@ $('nor-start').addEventListener('click',async()=>{
 
 // Hold-to-drive: one outstanding renewal, no background or retry loop.
 const manualPad=(()=>{
- let active=null;
+ let active=null,waking=false;
+ const available=work=>{const s=app.status;return app.connected&&!app.busy&&s?.mode==='commands'&&s.working_status===work&&s.error==='NoError'&&s.cache_available&&s.local_link_active;};
+ function update(){
+  for(const button of document.querySelectorAll('[data-drive]'))button.disabled=waking||(active?active.button!==button||!active.pressed:!available('Standby'));
+  $('manual-stop').disabled=!active;
+  $('manual-wake').disabled=Boolean(active)||waking||!available('Hibernating');
+ }
  const note=text=>{$('manual-status').textContent=text;};
  const request=(action,body,keepalive=false)=>api('/api/manual/'+action,{method:'POST',body:JSON.stringify(body),keepalive});
  async function finish(s){
@@ -782,11 +791,11 @@ const manualPad=(()=>{
    note('Release requested; waiting for controller exit.');
    const deadline=performance.now()+5000;
    while(result.state!=='ended'&&performance.now()<deadline){await new Promise(resolve=>setTimeout(resolve,150));result=await request('status',{session:s.session});}
-   note(result.state==='ended'?(result.exit_code===0?'Controller session ended.':`Manual control ended with code ${result.exit_code}. ${result.detail||''}`):'Controller exit not yet confirmed.');
+   note(result.state==='ended'?(result.exit_code===0?(s.failure?'Stopped: '+s.failure+' Controller session ended.':'Controller session ended.'):`Manual control ended with code ${result.exit_code}. ${result.detail||''}`):'Controller exit not yet confirmed.');
   }catch(e){note('Controller exit unconfirmed: '+e.message);}
-  finally{if(active===s)active=null;}
+  finally{if(active===s){active=null;manualHolding=false;update();laserSchedule();}}
  }
- function release(){const s=active;if(!s)return;s.pressed=false;clearTimeout(s.timer);s.button?.classList.remove('pressed');finish(s);}
+ function release(reason){const s=active;if(!s)return;if(s.pressed&&typeof reason==='string'&&!s.failure)s.failure=reason;s.pressed=false;clearTimeout(s.timer);s.button?.classList.remove('pressed');finish(s);}
  async function renew(s){
   if(!s.pressed||active!==s)return;
   try{
@@ -794,28 +803,37 @@ const manualPad=(()=>{
    if(!s.pressed||active!==s)return;
    if(result.state!=='awaiting_renewal')throw new Error('Manual session ended');
    note('Direction requested · release to stop');
-   s.timer=setTimeout(()=>renew(s),150);
-  }catch(e){note(e.message);release();}
+   s.timer=setTimeout(()=>renew(s),100);
+  }catch(e){s.failure=e.message;release();}
  }
  async function press(button){
-  if(active||!app.connected||app.page!=='control'||document.hidden)return;
-  const s={pressed:true,button,session:null,sequence:0,timer:null,finishing:false};active=s;button.classList.add('pressed');note('Preparing manual session…');
+  if(active||waking||!available('Standby')||app.page!=='control'||document.hidden)return;
+  const s={pressed:true,button,session:null,sequence:0,timer:null,finishing:false};active=s;manualHolding=true;update();laserSchedule();button.classList.add('pressed');note('Preparing manual session…');
   try{
    const result=await request('start',{direction:button.dataset.drive});s.session=result.session;
    if(!s.pressed||document.hidden||app.page!=='control'){s.pressed=false;await finish(s);return;}
    await renew(s);
-  }catch(e){note(e.message);s.pressed=false;button.classList.remove('pressed');if(s.session)await finish(s);else if(active===s)active=null;}
+  }catch(e){note(e.message);s.pressed=false;button.classList.remove('pressed');if(s.session)await finish(s);else if(active===s){active=null;manualHolding=false;update();laserSchedule();}}
  }
  for(const button of document.querySelectorAll('[data-drive]')){
   button.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();if(active)return;button.setPointerCapture(e.pointerId);press(button);});
-  for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,release);
+  button.addEventListener('pointerup',()=>release());
+  for(const event of ['pointercancel','lostpointercapture'])button.addEventListener(event,()=>release('Button interaction cancelled ('+event+').'));
   button.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();if(!e.repeat)press(button);}});
   button.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();release();}});
-  button.addEventListener('blur',release);
+  button.addEventListener('blur',()=>release('Button lost focus.'));
   button.addEventListener('contextmenu',e=>e.preventDefault());
  }
+ $('manual-wake').addEventListener('click',async()=>{
+  if(active||waking||!available('Hibernating'))return;
+  waking=true;manualHolding=true;app.busy=true;update();laserSchedule();note('Waking the robot…');
+  try{await api('/api/manual/wake',{method:'POST',body:'{}',timeoutMs:25000});note('Wake confirmed. Waiting for Standby status.');}
+  catch(e){note(e.message);}
+  finally{waking=false;manualHolding=false;app.busy=false;update();laserSchedule();await refresh();}
+ });
  $('manual-stop').addEventListener('click',release);
- window.addEventListener('blur',release);window.addEventListener('pagehide',release);
- document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
- return {release};
+ window.addEventListener('blur',()=>release('Window lost focus.'));window.addEventListener('pagehide',()=>release('Page closed.'));
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)release('Page hidden.');});
+ update();
+ return {release,update};
 })();
