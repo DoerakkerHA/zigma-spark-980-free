@@ -1,0 +1,51 @@
+/* Authenticated hold adapter. A start never sends a direction: only a fresh,
+ * sequential renewal does. The child owns the independent 750ms lease. */
+static pid_t mw_pid;
+static int mw_pipe=-1,mw_output=-1,mw_exit=-1;
+static unsigned mw_seq;
+static double mw_deadline;
+static char mw_session[33],mw_log[2048];
+static size_t mw_used;
+static double mw_now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec+t.tv_nsec/1e9;}
+static void manual_web_release(void){if(mw_pipe>=0){close(mw_pipe);mw_pipe=-1;}}
+static void manual_web_tick(void){
+ if(mw_pipe>=0&&mw_now()>=mw_deadline)manual_web_release();
+
+ if(mw_pid>0){int status;pid_t done=waitpid(mw_pid,&status,WNOHANG);if(done==mw_pid){mw_exit=WIFEXITED(status)?WEXITSTATUS(status):128+WTERMSIG(status);mw_pid=0;manual_web_release();}}
+ if(mw_output>=0){char buf[512];ssize_t n;while((n=read(mw_output,buf,sizeof buf))>0){size_t keep=(size_t)n;if(keep>sizeof(mw_log)-1-mw_used)keep=sizeof(mw_log)-1-mw_used;memcpy(mw_log+mw_used,buf,keep);mw_used+=keep;mw_log[mw_used]=0;}}
+ if(!mw_pid&&mw_output>=0){close(mw_output);mw_output=-1;}
+}
+static void mw_reply(int fd){cJSON *o=cJSON_CreateObject();setstr(o,"session",mw_session);setnum(o,"sequence",mw_seq);setstr(o,"state",mw_pid?(mw_pipe>=0?"awaiting_renewal":"release_requested"):"ended");if(!mw_pid){setnum(o,"exit_code",mw_exit);setstr(o,"detail",mw_log);}json_response(fd,200,o);}
+static void manual_web_api(int fd,const char *action,cJSON *input){
+ manual_web_tick();
+ if(!strcmp(action,"start")){
+  const char *d=str(input,"direction","");
+  if(strcmp(d,"forward")&&strcmp(d,"backward")&&strcmp(d,"left")&&strcmp(d,"right")){error_response(fd,400,"Invalid direction");return;}
+  if(strcmp(mode,"commands")||!control_bin){error_response(fd,409,"Manual control requires a connected robot");return;}
+  if(mw_pid){error_response(fd,409,"A manual session is still active or stopping");return;}
+  unsigned char random[16];int random_fd=open("/dev/urandom",O_RDONLY|O_CLOEXEC);ssize_t got=random_fd<0?-1:read(random_fd,random,sizeof random);if(random_fd>=0)close(random_fd);if(got!=sizeof random){error_response(fd,503,"Session unavailable");return;}
+  int in[2],out[2];if(pipe(in)){error_response(fd,503,"Manual pipe unavailable");return;}if(pipe(out)){close(in[0]);close(in[1]);error_response(fd,503,"Manual output unavailable");return;}
+  for(int i=0;i<2;i++){fcntl(in[i],F_SETFD,FD_CLOEXEC);fcntl(out[i],F_SETFD,FD_CLOEXEC);}
+  if(fcntl(in[1],F_SETFL,O_NONBLOCK)||fcntl(out[0],F_SETFL,O_NONBLOCK)){for(int i=0;i<2;i++){close(in[i]);close(out[i]);}error_response(fd,503,"Manual pipe setup failed");return;}
+  pid_t child=fork();if(child==0){
+   if(dup2(in[0],STDIN_FILENO)<0||dup2(out[1],STDOUT_FILENO)<0||dup2(out[1],STDERR_FILENO)<0)_exit(127);
+   long limit=sysconf(_SC_OPEN_MAX);if(limit<0)limit=1024;for(int n=3;n<limit;n++)close(n);
+   execl(control_bin,control_bin,"hold",d,(char*)NULL);_exit(127);
+  }
+  close(in[0]);close(out[1]);if(child<0){close(in[1]);close(out[0]);error_response(fd,503,"Manual worker unavailable");return;}
+  mw_pid=child;mw_pipe=in[1];mw_output=out[0];mw_exit=-1;mw_seq=0;mw_used=0;mw_log[0]=0;mw_deadline=mw_now()+0.5;
+  for(int i=0;i<16;i++)snprintf(mw_session+2*i,3,"%02x",random[i]);
+  mw_reply(fd);return;
+ }
+ if(!*mw_session||strcmp(str(input,"session",""),mw_session)){error_response(fd,409,"Manual session is no longer current");return;}
+ if(!strcmp(action,"stop")){manual_web_release();mw_reply(fd);return;}
+ if(!strcmp(action,"status")){mw_reply(fd);return;}
+ if(!strcmp(action,"renew")){
+  cJSON *seq=get(input,"sequence");
+  if(!mw_pid||mw_pipe<0||!cJSON_IsNumber(seq)||seq->valuedouble!=(double)mw_seq+1){error_response(fd,409,"Manual renewal expired or out of sequence; release and press again");return;}
+  char packet[18];snprintf(packet,sizeof packet,"@%016llx",(unsigned long long)((mw_now()+0.5)*1000));
+  if(write(mw_pipe,packet,17)!=17){manual_web_release();error_response(fd,503,"Manual worker stopped accepting renewals");return;}
+  mw_seq++;mw_deadline=mw_now()+0.5;mw_reply(fd);return;
+ }
+ error_response(fd,404,"Unknown manual action");
+}

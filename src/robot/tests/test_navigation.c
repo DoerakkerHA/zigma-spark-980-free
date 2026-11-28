@@ -25,6 +25,17 @@ static const char *send_log;
 static int sends,fan_pauses,fail_fan;static long sent_type;static char sent_json[4096],first_json[4096];
 int fake_msgget(key_t key,int flags){(void)key;assert(flags==0);return 9;}
 int fake_msgsnd(int q,const void *p,size_t n,int flags){assert(q==9&&n==4096&&flags==IPC_NOWAIT);sent_type=*(const long*)p;memcpy(sent_json,(const char*)p+sizeof(long),4096);sends++;if(send_log){FILE *f=fopen(send_log,"a");assert(f);fprintf(f,"%s\n",sent_json);fclose(f);}if(sends==1)memcpy(first_json,sent_json,4096);if(strstr(sent_json,"\"FanStatus\":\"Pause\"")){fan_pauses++;if(fail_fan){errno=EAGAIN;return -1;}}return 0;}
+static int wake_calls,wake_rc;
+static bool wake_stays_asleep;
+static int wake_fake(bool check,int lock){
+ assert(!check&&sends==0);wake_calls++;
+ char path[64];snprintf(path,sizeof path,"/proc/self/fd/%d",lock);
+ int contender=open(path,O_RDWR);
+ assert(contender>=0&&flock(contender,LOCK_EX|LOCK_NB)<0);close(contender);
+ close(lock);
+ if(!wake_rc&&!wake_stays_asleep){int old=scenario;scenario=1;fake_sleep(0);scenario=old;}
+ return wake_rc;
+}
 int main(void){
  cJSON *m=cJSON_Parse("{\"available\":true,\"map_id\":\"a\",\"width\":100,\"height\":100,\"map_origin\":[40,50]}");
  assert(nav_map(m,20,30));assert(!nav_map(m,60,30));assert(nav_map(m,-40,-50));assert(!nav_map(m,-41,0));
@@ -58,6 +69,7 @@ int main(void){
  FILE *reduced=fopen(status,"w");assert(reduced);
  fputs("{\"working_status\":\"Standby\",\"error\":\"NoError\",\"cache_read_at\":1000,\"local_link_received_at\":1000,\"navigation_support\":{\"memory_reads\":false},\"position\":{\"available\":true,\"x\":60,\"y\":80,\"quality\":\"recorded\"}}",reduced);fclose(reduced);
  sends=0;assert(nav_move(20,30,false,true,30)==3&&sends==0);
+ ctl_auto_wake_execute=wake_fake;
  fixture_status=status;scenario=1;tick=1000;fake_sleep(0);scenario=0;sends=0;
  assert(nav_move(20,30,false,true,30)==0&&sends==2&&fan_pauses==1&&tick==1007);
  assert(sent_type==1&&strstr(first_json,"\"goto_point\":[20,30]")&&strstr(first_json,"\"FanStatus\":\"0\""));
@@ -81,9 +93,32 @@ int main(void){
  assert(nav_move(20,30,false,true,30)==3&&sends==0);
  tick=1000;scenario=4;fake_sleep(0);sends=0;
  assert(nav_move(0,0,true,true,30)==0&&sends==1); /* docking already accepts Hibernating */
+ /* Each requested CLI aborts before its command when wake fails/cancels. */
+ char *commands[][5]={{"zigmactl","dock",NULL},{"zigmactl","goto","20","30",NULL},
+  {"zigmactl","gotoblock","20","30",NULL},{"zigmactl","dockblock",NULL}};
+ int counts[]={2,4,4,2};
+ /* Check lock ownership through the duplicated fd for all command paths. */
+ for(int cmd=0;cmd<4;cmd++)for(int err=3;err<=7;err++){
+  tick=1000;scenario=3;fake_sleep(0);sends=0;wake_calls=0;wake_rc=err;
+  assert(control_main(counts[cmd],commands[cmd])==err&&wake_calls==1&&sends==0);
+ }
+ for(int cmd=0;cmd<4;cmd++){
+  tick=1000;scenario=3;fake_sleep(0);sends=0;wake_calls=0;wake_rc=130;
+  assert(control_main(counts[cmd],commands[cmd])==130&&wake_calls==1&&sends==0);
+ }
+ wake_rc=0;
+ tick=1000;scenario=3;fake_sleep(0);sends=0;wake_calls=0;
+ assert(control_main(2,commands[0])==0&&wake_calls==1&&sends==1);
+ sends=0;wake_calls=0;assert(control_main(2,commands[0])==0&&wake_calls==0&&sends==1);
+ tick=1000;scenario=3;fake_sleep(0);sends=0;wake_calls=0;wake_stays_asleep=true;
+ assert(control_main(4,commands[2])==3&&wake_calls==1&&sends==0);
+ wake_stays_asleep=false;wake_calls=0;
+ char *invalid[]={"zigmactl","goto","bad","30"};
+ assert(control_main(4,invalid)==2&&wake_calls==0&&sends==0);
+ assert(nav_move(999,999,false,true,30)==3&&wake_calls==0&&sends==0);
  char journal[256],watchlog[256];snprintf(journal,sizeof journal,"%s/sends",dir);snprintf(watchlog,sizeof watchlog,"%s/watcher",dir);setenv("ZIGMA_NAV_LOG",watchlog,1);
- send_log=journal;tick=1000;scenario=1;fake_sleep(0);scenario=0;sends=0;
- assert(nav_move(20,30,false,false,30)==0&&sends==1&&tick==1000); /* parent returns without waiting */
+ send_log=journal;tick=1000;scenario=3;fake_sleep(0);sends=0;wake_calls=0;
+ assert(nav_move(20,30,false,false,30)==0&&sends==1&&tick==1000&&wake_calls==1); /* wake first, then parent returns without waiting for arrival */
  int child_status;assert(waitpid(-1,&child_status,0)>0&&WIFEXITED(child_status)&&WEXITSTATUS(child_status)==0);
  char records[1024]={0};f=fopen(journal,"r");assert(f);assert(fread(records,1,sizeof(records)-1,f)>0);fclose(f);
  assert(strstr(records,"\"goto_point\"")&&strstr(records,"\"FanStatus\":\"Pause\""));

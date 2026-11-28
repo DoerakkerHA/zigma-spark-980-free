@@ -17,8 +17,12 @@ with tempfile.TemporaryDirectory(prefix='zigma-wake-test-') as folder:
     definitions = {'WAKE_MADPLAY': audio, 'ZIGMA_WAKE_STATUS_PATH': status,
                    'WAKE_TEST_LOG': log, 'ZIGMA_WAKE_LOCK': lock}
     subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-I'+str(ROOT/'vendor/cjson'),
+                    '-I'+str(ROOT/'vendor/mbedtls/include'), '-I'+str(ROOT/'vendor/mbedtls'),
+                    '-DMBEDTLS_CONFIG_FILE="zigma_crypto_config.h"',
                     *[f'-D{k}="{v}"' for k,v in definitions.items()],
                     str(ROOT/'tests/test_wake_process.c'), str(ROOT/'vendor/cjson/cJSON.c'),
+                    str(ROOT/'vendor/mbedtls/library/sha256.c'),
+                    str(ROOT/'vendor/mbedtls/library/platform_util.c'),
                     '-lm', '-o', str(binary)], check=True)
     original = b'#!/bin/sh\necho original\n'
     def reset():
@@ -51,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix='zigma-wake-test-') as folder:
     def observer():
         while not done.is_set():
             sent = commands()
-            publish('Pause' if sent.count('38 0')>=2 else 'AutoClean' if '34 2' in sent else 'Hibernating')
+            publish('Pause' if sent.count('38 0')>=4 else 'AutoClean' if '34 2' in sent else 'Hibernating')
             time.sleep(.1)
     t = threading.Thread(target=observer)
     t.start()
@@ -59,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix='zigma-wake-test-') as folder:
     done.set();t.join()
     assert p.returncode==0, (out,err)
     assert restored() and (audio.stat().st_mode & 0o777)==0o755
-    assert commands().count('34 2')==1 and commands().count('38 0')==2
+    assert commands().count('34 2')==1 and commands().count('38 0')==4
 
     # Caller SIGKILL must not kill the guardian or strand the mute.
     reset();publish('Hibernating')
@@ -71,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix='zigma-wake-test-') as folder:
     p.kill()
     p.communicate(timeout=8)  # guardian closes inherited pipe after recovery
     until(restored)
-    assert commands().count('34 2')==1 and commands().count('38 0')==2
+    assert commands().count('34 2')==1 and commands().count('38 0')==4
     assert (audio.stat().st_mode & 0o777)==0o755
 
     # Preflight and an already-active robot never mount or send anything.

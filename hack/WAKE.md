@@ -27,23 +27,23 @@ or test the kernel's bind-mount support. It is not a physical wake test.
   remount of the original firmware filesystem is performed.
 - Recheck hibernation, select Quiet (level 1), and send clean exactly once.
   Repeat the fan selection after 500 ms as in the existing `clean 1` command.
-- Send the first pause at 2 seconds from clean dispatch, using the timing
-  requested for V1.23. Do not advance
+- Send the first pause at 0.6 seconds from clean dispatch, using the timing
+  requested for V1.25. Do not advance
   this pause based on an intermediate awake state: that state does not establish
   that clean startup has completed.
-- Send a second pause at 3.5 seconds from clean dispatch, independently of the
+- Send further pauses at 1, 2 and 3.5 seconds from clean dispatch, independently of the
   observer. On a transport error or caller loss before the first pause, attempt
-  that pause immediately and retain the second at the same 3.5-second deadline.
+  that pause immediately and retain the remaining pauses at 1, 2 and 3.5 seconds.
   Log the relative dispatch time and success/failure of each pause.
-- After both pause attempts, enter **observation-only confirmation**. Require
-  at least two distinct samples newer than the second pause, in awake idle
+- After all four pause attempts, enter **observation-only confirmation**. Require
+  at least two distinct samples newer than the fourth pause, in awake idle
   (`Standby`, `Pause`, `CleanDone`, or charging), spanning at least one second.
   Allow up to ten seconds for confirmation. Timeout, unavailable telemetry and
   cancellation in this phase send **no additional command**. These are software
   observations, not wheel-motion measurements.
-- Keep voice playback suppressed until at least two seconds after the second
+- Keep voice playback suppressed until at least two seconds after the fourth
   pause. Never retry clean or reboot. A failed pause dispatch returns an error
-  even if the other dispatch succeeded.
+  even if the other dispatches succeeded.
 - Detach only the mount whose device/inode matches this invocation's stub.
   Remove its private temporary files and release the lock.
 
@@ -142,3 +142,29 @@ remain unchanged. The two-second audio tail now ends no earlier than +5.5s;
 the confirmation deadline is +13.5s. Regression assertions use the new dispatch
 times; the 2.5-second observer sampling fixture remains unchanged. The owner subsequently reported that this timing worked much better on
 Caccamora. No assistant-initiated wake was executed during deployment.
+
+
+## V1.24: additional early pause
+
+Add a pause at +1s while retaining the +2s and +3.5s pauses. All three
+are dispatched even if an earlier pause fails or the caller disappears.
+Confirmation still starts after the final pause, with no further commands;
+the minimum audio tail ends at +5.5s and confirmation expires at +13.5s.
+This change has not yet been physically tested.
+
+
+## V1.25: pause at 0.6 seconds
+
+Add a pause at +0.6s, retaining the pauses at +1s, +2s and +3.5s.
+Fan selection is still repeated at +0.5s. Confirmation and audio restoration
+remain relative to the last pause. Physical testing is pending.
+
+
+## Automatic wake before movement (V1.28)
+
+`drive`, `dock`, `goto`, `gotoblock` and `dockblock` wake a hibernating
+robot before submitting their requested command. Wake failure or cancellation
+aborts the command. The navigation lock remains held across both phases.
+Goto coordinates, map and blocking-navigation support are checked before wake
+and checked again afterward; navigation timeouts start after wake.
+The four pause times remain +0.6s, +1s, +2s and +3.5s.

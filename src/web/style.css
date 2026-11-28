@@ -103,3 +103,5 @@
 .map-heading-tools .quiet-button{white-space:nowrap}
 
 @media(max-width:700px){.stats-row{grid-template-columns:repeat(2,minmax(0,1fr))}.stat:nth-child(3){border-left:0}.stat:nth-child(n+3){border-top:1px solid var(--line)}}
+
+.manual-card{padding:20px;border:1px solid var(--line,#ddd);border-radius:18px;background:white}.manual-card p{font-size:13px}.manual-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.manual-pad button{min-height:48px;touch-action:none;user-select:none}.manual-pad [data-drive="forward"]{grid-column:2}.manual-pad [data-drive="left"]{grid-column:1}.manual-pad [data-drive="backward"]{grid-column:2}.manual-pad .pressed{background:#176e63;color:white}

@@ -63,24 +63,26 @@ static int wake_run(struct wake_ops *o)
     rc=o->send(o->ctx,0x22,2)?5:0; /* Attempt clean once only. */
     int fan_repeated=0;
     /* Do not mistake an intermediate Standby for completion of clean startup.
-     * Use the requested fixed two-second first-pause deadline. */
-    while(!rc && o->clock(o->ctx)<start+2.0) {
+     * Use the requested fixed 0.6-second first-pause deadline. */
+    while(!rc && o->clock(o->ctx)<start+0.6) {
         if(!o->alive(o->ctx)) { rc=130; break; }
         if(!fan_repeated && o->clock(o->ctx)>=start+0.5) {
             if(o->send(o->ctx,0x24,2)) {rc=5;break;}
             fan_repeated=1;
         }
         double next=o->clock(o->ctx)+0.05;
-        wake_wait_until(o,next<start+2.0?next:start+2.0);
+        wake_wait_until(o,next<start+0.6?next:start+0.6);
     }
-    /* First pause at 2s, or immediately on error/caller loss. Always send the
-     * second at 3.5s from clean, even if snapshots are missing or the caller died.
+    /* First pause at 0.6s, or immediately on error/caller loss. Always send the
+     * remaining pauses at 1s, 2s and 3.5s from clean, even if snapshots
+     * are missing or the caller died.
      * All cleanup command attempts finish BEFORE observation-only verification. */
-    for(int attempt=0;attempt<2;attempt++) {
-        if(attempt)wake_wait_until(o,start+3.5);
+    const double pause_times[]={0.6,1.0,2.0,3.5};
+    for(int attempt=0;attempt<4;attempt++) {
+        if(attempt)wake_wait_until(o,start+pause_times[attempt]);
         int failed=o->send(o->ctx,0x26,0);
         last_pause=o->clock(o->ctx);
-        fprintf(stderr,"Wake pause %d/2 %s at +%.3fs; effect not yet confirmed\n",
+        fprintf(stderr,"Wake pause %d/4 %s at +%.3fs; effect not yet confirmed\n",
                 attempt+1,failed?"dispatch FAILED":"dispatched",last_pause-start);
         if(failed)rc=5;
     }
@@ -206,9 +208,9 @@ static int wake_lock(void)
     if(fstat(fd,&st)||!S_ISREG(st.st_mode)||st.st_uid!=geteuid()||flock(fd,LOCK_EX|LOCK_NB)) {close(fd);return -1;}
     return fd;
 }
-static int ctl_wake(bool check)
+/* Consumes lock, which may be a duplicate retained by a drive session. */
+static int ctl_wake_locked(bool check,int lock)
 {
-    int lock=wake_lock();if(lock<0){fprintf(stderr,"Another control operation is running\n");return 6;}
     if(check) {
         struct wake_snapshot s=wake_snapshot(NULL);
         printf("Wake preflight (read only): state=%s; madplay_mount=%d; no commands sent\n",
@@ -242,6 +244,14 @@ static int ctl_wake(bool check)
     } while(ended<0&&errno==EINTR);
     if(pipefd[1]>=0)close(pipefd[1]);
     sigaction(SIGHUP,&old_hup,NULL);sigaction(SIGINT,&old_int,NULL);sigaction(SIGTERM,&old_term,NULL);
-    return ended==guardian&&WIFEXITED(status)?WEXITSTATUS(status):7;
+    int rc=ended==guardian&&WIFEXITED(status)?WEXITSTATUS(status):7;
+    return !rc&&wake_cancelled?130:rc;
 }
+static int ctl_wake(bool check)
+{
+    int lock=wake_lock();
+    if(lock<0){fprintf(stderr,"Another control operation is running\n");return 6;}
+    return ctl_wake_locked(check,lock);
+}
+
 #endif

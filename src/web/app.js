@@ -127,6 +127,7 @@ async function api(url, options={}) {
   return value;
 }
 function changePage(page) {
+ if(page!=='control')manualPad.release();
  app.page=page;laserSchedule();document.querySelectorAll('.page').forEach(el=>el.classList.toggle('hidden',el.id!==`page-${page}`));
  document.querySelectorAll('.nav-item').forEach(el=>{const active=el.dataset.page===page;el.classList.toggle('active',active);el.setAttribute('aria-current',active?'page':'false');});
  if(page==='control') requestAnimationFrame(drawMap);
@@ -210,7 +211,7 @@ async function refresh() {
   updateZoneFeedback();
   if(app.tool==='zone'&&app.selection&&app.zoneBase&&zoneSignature(app.zoneBase)!==zoneSignature(map?.zones||[])){setTool('pan');toast('Zones changed on the robot. Select again.');}
   $('connection-error').classList.add('hidden');renderStatus();renderSelection();renderZones();if(map!==previous||displayedMap().geometry||app.mapView==='geometry'){drawMap();renderZones();}else if(map?.position_estimate||status.navigation_pose||previousPose){drawMap();}
- } catch(error) { app.connected=false;$('connection-label').textContent='Disconnected';$('connection-error').textContent='No recent agent data. Commands are not retried automatically.';$('connection-error').classList.remove('hidden');
+ } catch(error) { app.connected=false;manualPad.release();$('connection-label').textContent='Disconnected';$('connection-error').textContent='No recent agent data. Commands are not retried automatically.';$('connection-error').classList.remove('hidden');
   if(app.status) {app.status.fresh=false;renderStatus();$('connection-label').textContent='Disconnected';}
   ['primary-command','pause-command','dock-command','apply-selection'].forEach(id=>$(id).disabled=true);
   if(error.name!=='AbortError' && !error.message.includes('clave')) console.info('Agent unavailable');
@@ -767,3 +768,54 @@ $('nor-start').addEventListener('click',async()=>{
   }catch(error){norController.abort();$('nor-status').textContent=error.name==='AbortError'?'Backup cancelled or timed out. Nothing was saved.':error.message;}
   finally{clearTimeout(timer);norController=null;$('nor-start').disabled=false;$('nor-cancel').hidden=true;}
 });
+
+// Hold-to-drive: one outstanding renewal, no background or retry loop.
+const manualPad=(()=>{
+ let active=null;
+ const note=text=>{$('manual-status').textContent=text;};
+ const request=(action,body,keepalive=false)=>api('/api/manual/'+action,{method:'POST',body:JSON.stringify(body),keepalive});
+ async function finish(s){
+  if(s.finishing||!s.session)return;
+  s.finishing=true;
+  try{
+   let result=await request('stop',{session:s.session},true);
+   note('Release requested; waiting for controller exit.');
+   const deadline=performance.now()+5000;
+   while(result.state!=='ended'&&performance.now()<deadline){await new Promise(resolve=>setTimeout(resolve,150));result=await request('status',{session:s.session});}
+   note(result.state==='ended'?(result.exit_code===0?'Controller session ended.':`Manual control ended with code ${result.exit_code}. ${result.detail||''}`):'Controller exit not yet confirmed.');
+  }catch(e){note('Controller exit unconfirmed: '+e.message);}
+  finally{if(active===s)active=null;}
+ }
+ function release(){const s=active;if(!s)return;s.pressed=false;clearTimeout(s.timer);s.button?.classList.remove('pressed');finish(s);}
+ async function renew(s){
+  if(!s.pressed||active!==s)return;
+  try{
+   const result=await request('renew',{session:s.session,sequence:++s.sequence});
+   if(!s.pressed||active!==s)return;
+   if(result.state!=='awaiting_renewal')throw new Error('Manual session ended');
+   note('Direction requested · release to stop');
+   s.timer=setTimeout(()=>renew(s),150);
+  }catch(e){note(e.message);release();}
+ }
+ async function press(button){
+  if(active||!app.connected||app.page!=='control'||document.hidden)return;
+  const s={pressed:true,button,session:null,sequence:0,timer:null,finishing:false};active=s;button.classList.add('pressed');note('Preparing manual session…');
+  try{
+   const result=await request('start',{direction:button.dataset.drive});s.session=result.session;
+   if(!s.pressed||document.hidden||app.page!=='control'){s.pressed=false;await finish(s);return;}
+   await renew(s);
+  }catch(e){note(e.message);s.pressed=false;button.classList.remove('pressed');if(s.session)await finish(s);else if(active===s)active=null;}
+ }
+ for(const button of document.querySelectorAll('[data-drive]')){
+  button.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();if(active)return;button.setPointerCapture(e.pointerId);press(button);});
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,release);
+  button.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();if(!e.repeat)press(button);}});
+  button.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();release();}});
+  button.addEventListener('blur',release);
+  button.addEventListener('contextmenu',e=>e.preventDefault());
+ }
+ $('manual-stop').addEventListener('click',release);
+ window.addEventListener('blur',release);window.addEventListener('pagehide',release);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
+ return {release};
+})();

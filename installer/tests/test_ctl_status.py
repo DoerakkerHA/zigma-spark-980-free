@@ -17,11 +17,15 @@ class Status(unittest.TestCase):
         cls.binary = cls.base/'zigmactl'
         subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
             '-I'+str(ROOT/'vendor/cjson'),
+            '-I'+str(ROOT/'vendor/mbedtls/include'), '-I'+str(ROOT/'vendor/mbedtls'),
+            '-DMBEDTLS_CONFIG_FILE="zigma_crypto_config.h"',
             '-DZIGMACTL_MAP_PATH="'+str(cls.base/'map.json')+'"',
             '-DZIGMACTL_WIRELESS_PATH="'+str(cls.base/'wireless')+'"',
             '-DZIGMACTL_CARRIER_PATH="'+str(cls.base/'carrier')+'"',
             '-DZIGMACTL_STATUS_PATH="'+str(cls.snapshot)+'"',
             str(ROOT/'src/zigmactl.c'), str(ROOT/'vendor/cjson/cJSON.c'),
+            str(ROOT/'vendor/mbedtls/library/sha256.c'),
+            str(ROOT/'vendor/mbedtls/library/platform_util.c'),
             '-lm', '-o', str(cls.binary)], check=True)
 
     @classmethod

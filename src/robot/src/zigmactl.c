@@ -84,7 +84,9 @@ static int send_command(unsigned char b0,
     return 0;
 }
 
+static int ctl_wake_if_asleep(int lock);
 #include "zigma_navigation.h"
+#include "zigma_manual.h"
 
 static int reboot_robot(void)
 {
@@ -130,6 +132,22 @@ static int reboot_robot(void)
 #include "zigmactl_status.h"
 #include "zigmactl_wake.h"
 
+static int (*ctl_auto_wake_execute)(bool,int)=ctl_wake_locked;
+static int ctl_wake_if_asleep(int lock)
+{
+    cJSON *s=nav_status();
+    bool asleep=!strcmp(ns(s,"working_status"),"Hibernating");
+    cJSON_Delete(s);
+    if(!asleep)return 0;
+    /* Wake owns this duplicate; the caller retains the same lock across both phases.
+     * Wake independently validates fresh telemetry before sending any command. */
+    int duplicate=fcntl(lock,F_DUPFD_CLOEXEC,0);
+    if(duplicate<0)return 1;
+    puts("Robot hibernating; waking before requested command");
+    return ctl_auto_wake_execute(false,duplicate);
+}
+
+
 static int ctl_dispatch(int argc, char **argv)
 {
     if(argc>=2&&!strcmp(argv[1],"wake")){
@@ -144,6 +162,7 @@ static int ctl_dispatch(int argc, char **argv)
         if(argc==3&&!strcmp(argv[2],"--json"))return ctl_status(true);
         fprintf(stderr,"Usage: zigmactl status [--json]\n");return 2;
     }
+    if(argc>=2&&(!strcmp(argv[1],"drive")||!strcmp(argv[1],"stop")||!strcmp(argv[1],"hold")||!strcmp(argv[1],"manual-check")))return manual_cli(argc,argv);
     int x,y,timeout=300;
     if(argc==2&&!strcmp(argv[1],"getvolume"))return nav_volume(false,0);
     if(argc==3&&!strcmp(argv[1],"setvolume")){
@@ -164,7 +183,7 @@ static int ctl_dispatch(int argc, char **argv)
     }
     if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[1], "clean") && strcmp(argv[1], "resume") && strcmp(argv[1], "setfan"))) {
         fprintf(stderr,
-                "Usage: %s {status [--json]|check-control|wake [--check]|clean [1-3]|resume [1-3]|setfan 1-3|pause|dock|reboot|goto x y|gotoblock x y [timeout_s]|dockblock [timeout_s]|getvolume|setvolume 0-100}\n",
+                "Usage: %s {status [--json]|check-control|wake [--check]|clean [1-3]|resume [1-3]|setfan 1-3|pause|dock|reboot|goto x y|gotoblock x y [timeout_s]|dockblock [timeout_s]|drive forward/backward/left/right [duration]|drive stop|hold direction|manual-check|stop|getvolume|setvolume 0-100}\n",
                 argv[0]);
         return 1;
     }
@@ -203,8 +222,13 @@ static int ctl_dispatch(int argc, char **argv)
     if (!strcmp(argv[1], "pause"))
         return send_command(0x02, 0x26, 0x00);
 
-    if (!strcmp(argv[1], "dock"))
-        return send_command(0x02, 0x22, 0x03);
+    if (!strcmp(argv[1], "dock")) {
+        int lock=wake_lock();
+        if(lock<0){fprintf(stderr,"Another control operation is running\n");return 6;}
+        int rc=ctl_wake_if_asleep(lock);
+        if(!rc)rc=send_command(0x02,0x22,0x03);
+        close(lock);return rc;
+    }
 
     if (!strcmp(argv[1], "reboot"))
         return reboot_robot();
@@ -218,7 +242,7 @@ int main(int argc, char **argv)
 {
     int lock=-1;
     if(argc>=2 && (!strcmp(argv[1],"clean")||!strcmp(argv[1],"resume")||
-       !strcmp(argv[1],"setfan")||!strcmp(argv[1],"dock")||!strcmp(argv[1],"reboot"))) {
+       !strcmp(argv[1],"setfan")||!strcmp(argv[1],"reboot"))) {
         lock=wake_lock();
         if(lock<0){fprintf(stderr,"Another control operation is running\n");return 6;}
     }

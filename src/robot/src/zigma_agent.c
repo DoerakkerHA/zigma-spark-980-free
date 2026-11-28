@@ -818,6 +818,8 @@ static void nor_download(int fd){
  }
  nor_pid=child;
 }
+#include "zigma_manual_web.h"
+
 static void api(int fd,const char *method,const char *url,const char *body,const char *request){
  if(!strcmp(method,"GET")&&!strcmp(url,"/api/backup/nor")){nor_download(fd);return;}
  if(!strcmp(method,"GET")&&!strcmp(url,"/api/about")){json_response(fd,200,release_view());return;}
@@ -848,6 +850,7 @@ static void api(int fd,const char *method,const char *url,const char *body,const
   int id=0;char suffix[16]={0};if(sscanf(url+15,"%d%15s",&id,suffix)==2&&!strcmp(suffix,"/run")){scheduled_run(fd,id);return;}
  }
  cJSON *input=strict_json(body);if(!input){error_response(fd,400,"Invalid JSON or duplicate keys");return;}
+ if(!strcmp(method,"POST")&&!strncmp(url,"/api/manual/",12)){manual_web_api(fd,url+12,input);cJSON_Delete(input);return;}
  if(!strncmp(url,"/api/telegram",13)){tg_api(fd,method,url,input);cJSON_Delete(input);return;}
  if(!strcmp(method,"PUT")&&!strcmp(url,"/api/voices")){voice_put(fd,input,false);cJSON_Delete(input);return;}
  if(!strcmp(method,"POST")&&!strcmp(url,"/api/voices/restore")){voice_put(fd,input,true);cJSON_Delete(input);return;}
@@ -966,6 +969,6 @@ int main(int argc,char **argv){
  signal(SIGINT,stop);signal(SIGTERM,stop);signal(SIGPIPE,SIG_IGN);listener=socket(AF_INET,SOCK_STREAM|SOCK_CLOEXEC,0);if(listener<0)fatal("socket");int one=1;setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one));struct sockaddr_in a={.sin_family=AF_INET,.sin_port=htons((unsigned short)port)};if(inet_pton(AF_INET,bind_ip,&a.sin_addr)!=1){fprintf(stderr,"IPv4 listen address required\n");return 2;}
  if(bind(listener,(struct sockaddr*)&a,sizeof(a))||listen(listener,8))fatal("listen");
  printf("Zigma Free · %s · %s\nhttp://%s:%d\n",robot,mode,bind_ip,port);fflush(stdout);
- while(running){if(nor_pid>0&&waitpid(nor_pid,NULL,WNOHANG)==nor_pid)nor_pid=0;tg_tick();fd_set rd;FD_ZERO(&rd);FD_SET(listener,&rd);struct timeval tv={1,0};if(select(listener+1,&rd,NULL,NULL,&tv)<=0)continue;int fd=accept(listener,NULL,NULL);if(fd<0)continue;if(fcntl(fd,F_SETFD,FD_CLOEXEC)){close(fd);continue;}struct timeval timeout={3,0};setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout));setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));handle(fd);close(fd);}
- tg_stop();close(listener);cJSON_Delete(state);close(lock);return 0;
+ while(running){manual_web_tick();if(nor_pid>0&&waitpid(nor_pid,NULL,WNOHANG)==nor_pid)nor_pid=0;tg_tick();fd_set rd;FD_ZERO(&rd);FD_SET(listener,&rd);struct timeval tv={1,0};if(select(listener+1,&rd,NULL,NULL,&tv)<=0)continue;int fd=accept(listener,NULL,NULL);if(fd<0)continue;if(fcntl(fd,F_SETFD,FD_CLOEXEC)){close(fd);continue;}struct timeval timeout={3,0};setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout));setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));handle(fd);close(fd);}
+ manual_web_release();tg_stop();close(listener);cJSON_Delete(state);close(lock);return 0;
 }

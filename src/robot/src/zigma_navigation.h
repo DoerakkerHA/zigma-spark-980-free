@@ -89,6 +89,8 @@ static int nav_move(int x,int y,bool dock,bool block,int timeout){
  nav_cancelled=0;
  int lock=open(nav_path("ZIGMA_NAV_LOCK","/tmp/zigma-navigation.lock"),O_CREAT|O_RDWR|O_CLOEXEC,0600);
  if(lock<0||flock(lock,LOCK_EX|LOCK_NB)){if(lock>=0)close(lock);fprintf(stderr,"Another navigation command is running\n");return 6;}
+ bool wake_checked=false;
+validate_after_wake:;
  const char *mapfile=nav_path("ZIGMA_MAP_FILE","/tmp/zigma-free/observation/map.json");
  cJSON *state=nav_read(nav_path("ZIGMA_STATE_FILE","/root/zigma-free/data/state.json"));
  cJSON *pending=nv(state,"map_reset_pending");const char *phase=ns(pending,"phase");
@@ -98,6 +100,13 @@ static int nav_move(int x,int y,bool dock,bool block,int timeout){
  if(!nav_link(s)||strcmp(ns(s,"error"),"NoError")||(!dock&&!nav_idle(s))){fprintf(stderr,"Idle robot and recent local communication required\n");goto done;}
  if(!dock&&!nav_map(m,x,y)){fprintf(stderr,"Destination is outside the current map or map unavailable\n");goto done;}
  if(!dock&&block&&cJSON_IsFalse(nv(nv(s,"navigation_support"),"memory_reads"))){fprintf(stderr,"Arrival verification unavailable for this navigation build; destination not sent\n");goto done;}
+ if(!strcmp(ns(s,"working_status"),"Hibernating")){
+  if(wake_checked){fprintf(stderr,"Robot still hibernating after wake; destination not sent\n");goto done;}
+  rc=ctl_wake_if_asleep(lock);if(rc)goto done;
+  wake_checked=true;cJSON_Delete(s);cJSON_Delete(m);
+  /* Wake may change the map/state. Revalidate before sending the destination. */
+  goto validate_after_wake;
+ }
  if(dock&&block&&!strcmp(ns(s,"working_status"),"PileCharging")){rc=0;goto done;}
  /* Native numeric FanStatus uses percent command 0x39, unlike None (0x24/11).
   * Physical effect throughout navigation still needs supervised validation. */
