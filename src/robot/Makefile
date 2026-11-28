@@ -167,3 +167,16 @@ test-web-dock:
 	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DNOR_EMBED tests/test_web_dock.c src/zigma_nor_backup.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-web-dock
 	build/tests/test-web-dock
 	node ../../installer/tests/test_web_dock.js
+
+.PHONY: test-experimental
+test-experimental:
+	mkdir -p build/tests
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DNOR_EMBED tests/test_experimental.c src/zigma_nor_backup.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-experimental
+	build/tests/test-experimental
+	python3 ../../installer/tests/test_experimental_defaults.py
+
+.PHONY: test-web-goto
+test-web-goto:
+	mkdir -p build/tests
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DNOR_EMBED tests/test_web_goto.c src/zigma_nor_backup.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-web-goto
+	build/tests/test-web-goto

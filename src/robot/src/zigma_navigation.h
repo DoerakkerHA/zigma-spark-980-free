@@ -100,7 +100,7 @@ validate_after_wake:;
  if(!nav_link(s)||strcmp(ns(s,"error"),"NoError")||(!dock&&!nav_idle(s))){fprintf(stderr,"Idle robot and recent local communication required\n");goto done;}
  if(!dock&&!nav_map(m,x,y)){fprintf(stderr,"Destination is outside the current map or map unavailable\n");goto done;}
  if(!dock&&block&&cJSON_IsFalse(nv(nv(s,"navigation_support"),"memory_reads"))){fprintf(stderr,"Arrival verification unavailable for this navigation build; destination not sent\n");goto done;}
- if(!strcmp(ns(s,"working_status"),"Hibernating")){
+ if(ctl_auto_wake_enabled()&&!strcmp(ns(s,"working_status"),"Hibernating")){
   if(wake_checked){fprintf(stderr,"Robot still hibernating after wake; destination not sent\n");goto done;}
   rc=ctl_wake_if_asleep(lock);if(rc)goto done;
   wake_checked=true;cJSON_Delete(s);cJSON_Delete(m);

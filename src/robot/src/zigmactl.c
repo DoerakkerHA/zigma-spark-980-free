@@ -84,6 +84,8 @@ static int send_command(unsigned char b0,
     return 0;
 }
 
+#include "zigma_experimental.h"
+static bool ctl_auto_wake_enabled(void){return experimental_read().auto_wakeup;}
 static int ctl_wake_if_asleep(int lock);
 #include "zigma_navigation.h"
 #include "zigma_manual.h"
@@ -135,6 +137,7 @@ static int reboot_robot(void)
 static int (*ctl_auto_wake_execute)(bool,int)=ctl_wake_locked;
 static int ctl_wake_if_asleep(int lock)
 {
+    if(!ctl_auto_wake_enabled())return 0;
     cJSON *s=nav_status();
     bool asleep=!strcmp(ns(s,"working_status"),"Hibernating");
     cJSON_Delete(s);

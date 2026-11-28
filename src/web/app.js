@@ -191,6 +191,7 @@ function renderStatus() {
  $('primary-command').disabled=app.busy || !app.connected || !s.capabilities.basic_control || (s.fresh&&cleaning) || (s.fresh&&['returning','BackCharging'].includes(s.working_status));
  $('pause-command').disabled=app.busy || !app.connected || !s.capabilities.basic_control || (s.fresh&&!(cleaning || ['returning','BackCharging'].includes(s.working_status)));
  $('dock-command').disabled=app.busy || !app.connected || !s.capabilities.basic_control || (s.fresh&&docked);
+ document.querySelector('[data-tool="goto"]').disabled=!gotoReady();
  document.querySelector('[data-tool="area"]').disabled=!editableMapFrame()||!app.map?.available||app.busy||Boolean(app.activeArea?.locked)||!app.connected||!s.capabilities.area_clean||!geometryIdle(s,true);
  const zoneButton=document.querySelector('[data-tool="zone"]');zoneButton.disabled=!zoneEditingReady();zoneButton.title=zoneEditingReady()?'Create a no-go zone':!app.connected?'Connect to the robot first':!s.capabilities.map_edit?'Reload the page to load the zone editor':!(s.fresh||(s.cache_available&&s.local_link_active))?'Waiting for recent robot status and local communication':app.activeArea?.locked?'Waiting for area cleaning to finish':app.pendingZones?'Waiting for the robot to confirm the previous zone update':'Zone editing requires an idle robot with no error';
 }
@@ -198,10 +199,10 @@ function sTime(){return app.status?.server_time || Math.floor(Date.now()/1000);}
 function unit(text) { const el=document.createElement('small');el.textContent=text;return el; }
 async function sendCommand(action,extra={}) {
  if(app.busy)return;app.busy=true;renderStatus();
- try { const result=await api('/api/commands',{method:'POST',body:JSON.stringify({action,...extra}),timeoutMs:action==='dock'?25000:6500});
-  if(action!=='setfan')app.pending=result.result==='simulated'||action==='set_forbidden'?null:{action,at:result.dispatched_at || sTime()};
+ try { const result=await api('/api/commands',{method:'POST',body:JSON.stringify({action,...extra}),timeoutMs:['dock','goto'].includes(action)?25000:6500});
+  if(action!=='setfan')app.pending=result.result==='simulated'||['set_forbidden','goto'].includes(action)?null:{action,at:result.dispatched_at || sTime()};
   if(action==='area_clean'){app.activeArea={rect:{...extra.rect},context:extra.map_context,at:result.dispatched_at||sTime(),started:result.result==='simulated',locked:true};saveArea();setTool('pan');}
-  const message=result.result==='simulated'?'Done · simulated action':action==='setfan'?'Fan power sent. Cleaning mode unchanged.':'Command dispatched. Waiting for robot feedback.';
+  const message=result.result==='simulated'?'Done · simulated action':action==='setfan'?'Fan power sent. Cleaning mode unchanged.':action==='goto'?'Destination dispatched. Arrival has not been confirmed.':'Command dispatched. Waiting for robot feedback.';
   $('command-result').textContent=message;$('command-result').classList.remove('hidden');toast(message);
   await refresh();await loadEvents();return true;
  } catch(error) { $('command-result').textContent=error.message;$('command-result').classList.remove('hidden');showError(error);return false; } finally { app.busy=false;renderStatus(); }
@@ -403,12 +404,16 @@ function drawMap() {
 }
 function drawZone(ctx,zone,g){if(zone.kind==='virtual_wall'&&zone.points?.length===2){const a=toScreen(zone.points[0],g),b=toScreen(zone.points[1],g);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle='#ba6d5d';ctx.lineWidth=2.5;ctx.stroke();return;}if(!Array.isArray(zone.points)){drawRect(ctx,zone,g,'#c47e6c',true);return;}if(zone.points.length!==4)return;const color=zone.can_clean?'#c79a51':'#ba6d5d';ctx.beginPath();zone.points.forEach((p,i)=>{const q=toScreen(p,g);i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y);});ctx.closePath();ctx.fillStyle=`${color}33`;ctx.strokeStyle=color;ctx.lineWidth=1.6;ctx.fill();ctx.stroke();}
 function drawRect(ctx,r,g,color,saved) {const a=toScreen({x:r.x,y:r.y},g);ctx.fillStyle=`${color}1c`;ctx.fillRect(a.x,a.y,r.width*g.scale,r.height*g.scale);ctx.strokeStyle=color;ctx.lineWidth=1.4;ctx.setLineDash(saved?[]:[5,3]);ctx.strokeRect(a.x,a.y,r.width*g.scale,r.height*g.scale);ctx.setLineDash([]);}
+function gotoReady() {
+ const s=app.status;return Boolean(app.connected&&!app.busy&&!app.activeArea?.locked&&!app.pendingZones&&editableMapFrame()&&app.map?.available&&!app.map.reset_pending&&!s?.map_reset_pending&&s?.capabilities.goto&&(s.fresh||(s.cache_available&&s.local_link_active))&&s.error==='NoError'&&['Standby','Hibernating','Pause','CleanDone','PileCharging','DirCharging','idle','charging','paused'].includes(s.working_status));
+}
 function setTool(tool) {
+ if(tool==='goto'&&!gotoReady())return;
  if(tool!=='pan'&&!editableMapFrame())return;
  if(tool==='area'&&(app.busy||app.activeArea?.locked))return;
  if(tool==='zone'&&!zoneEditingReady())return;
  app.editingZone=null;app.zoneBase=tool==='zone'?structuredClone(app.map.zones||[]):null;if(tool==='zone')$('zone-restriction').value='all';
- app.tool=tool;app.selection=null;app.drag=null;canvas.style.cursor='';renderSelection();document.querySelectorAll('.map-tool').forEach(el=>el.classList.toggle('selected',el.dataset.tool===tool));document.querySelector('.map-stage').classList.toggle('drawing',tool!=='pan');$('map-instruction').textContent=tool==='pan'?'Drag to explore · Scroll to zoom':tool==='area'?'Draw the rectangle you want to clean':'Draw a no-go zone';
+ app.tool=tool;app.selection=null;app.drag=null;canvas.style.cursor='';renderSelection();document.querySelectorAll('.map-tool').forEach(el=>el.classList.toggle('selected',el.dataset.tool===tool));document.querySelector('.map-stage').classList.toggle('drawing',tool!=='pan');$('map-instruction').textContent=tool==='pan'?'Drag to explore · Scroll to zoom':tool==='area'?'Draw the rectangle you want to clean':tool==='goto'?'Click a point to send the robot there':'Draw a no-go zone';
  app.selectionContext=null;drawMap();
 }
 function saveArea() {try {sessionStorage.setItem('zigma-area',JSON.stringify(app.activeArea));}catch{}}
@@ -446,7 +451,7 @@ function zoneAtPoint(point,map) {for(let index=(map.zones||[]).length-1;index>=0
 function insideSelection(point,rect) {return Boolean(point&&rect&&point.x>=rect.x&&point.x<=rect.x+rect.width&&point.y>=rect.y&&point.y<=rect.y+rect.height);}
 function movedSelection(rect,from,to,map) {return {...rect,x:Math.max(0,Math.min(Math.max(0,map.width-rect.width),Math.round(rect.x+to.x-from.x))),y:Math.max(0,Math.min(Math.max(0,map.height-rect.height),Math.round(rect.y+to.y-from.y)))};}
 function gotoCoordinates(point,map,view) {
- if(!point||!map?.available||(view==='detailed'||view==='laser')||!Array.isArray(map.map_origin)||map.map_origin.length!==2||!map.map_origin.every(Number.isInteger))return null;
+ if(!point||![point.x,point.y].every(Number.isFinite)||!map?.available||(view==='detailed'||view==='laser')||!Array.isArray(map.map_origin)||map.map_origin.length!==2||!map.map_origin.every(Number.isInteger))return null;
  const x=Math.round(point.x),y=Math.round(point.y);
  if(x<0||y<0||x>=map.width||y>=map.height)return null;
  return {x:x-map.map_origin[0],y:y-map.map_origin[1]};
@@ -462,7 +467,9 @@ function showMapCoordinates(event) {
 }
 const canvas=$('map');canvas.addEventListener('pointerdown',event=>{
  app.hoverScreen={clientX:event.clientX,clientY:event.clientY};showMapCoordinates(event);
+ if(event.button!==0)return;
  const p=app.tool==='pan'?toGrid(event):toEditGrid(event);if(!p||app.busy)return;
+ if(app.tool==='goto'){if(!gotoReady())return;canvas.setPointerCapture(event.pointerId);app.drag={mode:'goto',pointerId:event.pointerId,screen:{x:event.clientX,y:event.clientY},context:mapContext(app.map)};return;}
  if(app.tool==='zone'&&!insideSelection(p,app.selection)&&zoneEditingReady()){const index=zoneAtPoint(p,app.map);if(index!==null)editZone(index);}
  const mode=app.tool==='pan'?'pan':insideSelection(p,app.selection)?'move':'draw';
  if(mode==='draw'){app.selectionContext=mapContext(app.map);if(app.tool==='zone')app.zoneBase=structuredClone(app.map.zones||[]);}
@@ -471,11 +478,19 @@ const canvas=$('map');canvas.addEventListener('pointerdown',event=>{
 canvas.addEventListener('pointermove',event=>{
  app.hoverScreen={clientX:event.clientX,clientY:event.clientY};showMapCoordinates(event);
  const p=app.tool==='pan'?toGrid(event):toEditGrid(event);canvas.style.cursor=app.tool!=='pan'&&insideSelection(p,app.selection)?'move':'';if(!app.drag||!p)return;
+ if(app.drag.mode==='goto'){if(Math.hypot(event.clientX-app.drag.screen.x,event.clientY-app.drag.screen.y)>6)app.drag.cancelled=true;return;}
  if(app.drag.mode==='pan'){app.view.panX=app.drag.pan.x+event.clientX-app.drag.screen.x;app.view.panY=app.drag.pan.y+event.clientY-app.drag.screen.y;}
  else if(app.drag.mode==='move'){app.selection=movedSelection(app.drag.rect,app.drag.point,p,app.map);canvas.style.cursor='move';renderSelection();}
  else {const a=app.drag.point,w=app.map.width,h=app.map.height;const x=Math.max(0,Math.min(w,Math.min(a.x,p.x))),y=Math.max(0,Math.min(h,Math.min(a.y,p.y)));app.selection={x:Math.round(x),y:Math.round(y),width:Math.round(Math.max(0,Math.min(w,Math.max(a.x,p.x))-x)),height:Math.round(Math.max(0,Math.min(h,Math.max(a.y,p.y))-y))};renderSelection();}drawMap();
 });
-for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,()=>app.drag=null);
+canvas.addEventListener('pointerup',event=>{
+ const d=app.drag;if(d?.mode!=='goto')return;app.drag=null;
+ if(d.pointerId!==event.pointerId||d.cancelled||Math.hypot(event.clientX-d.screen.x,event.clientY-d.screen.y)>6||!gotoReady()||JSON.stringify(d.context)!==JSON.stringify(mapContext(app.map)))return;
+ const point=gotoCoordinates(toEditGrid(event),app.map,'map');if(!point)return;
+ setTool('pan');sendCommand('goto',{...point,map_context:d.context});
+});
+for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,()=>app.drag=null);
+canvas.addEventListener('pointerup',()=>app.drag=null);
 canvas.addEventListener('pointerleave',()=>{app.hoverScreen=null;$('map-coordinates').textContent='X: —  Y: —';if(!app.drag)canvas.style.cursor='';});
 canvas.addEventListener('wheel',event=>{event.preventDefault();app.view.zoom=Math.max(.65,Math.min(4,app.view.zoom*(event.deltaY<0?1.12:.9)));drawMap();},{passive:false});
 canvas.addEventListener('keydown',event=>{if(event.key==='Escape'){app.selection=null;renderSelection();drawMap();}if(event.key==='+'||event.key==='='){app.view.zoom=Math.min(4,app.view.zoom*1.2);drawMap();}if(event.key==='-'){app.view.zoom=Math.max(.65,app.view.zoom/1.2);drawMap();}});
@@ -517,11 +532,17 @@ function renderOptionValues(s){
  $('options-status').textContent=typeof s.over_ridge==='boolean'&&typeof s.continue_clean==='boolean'?'':'Waiting for robot settings.';
 }
 function renderNtp(s){$('ntp-status').textContent=`${s.ntp_enabled?'Automatic time':'Automatic sync not confirmed'} · ${{requested:'Sync requested…',running:'Syncing…',success:'Synced',failed:'Sync failed',idle:'Ready'}[s.ntp_sync_status]||'Ready'}`;$('ntp-sync').disabled=!s.editable||['requested','running'].includes(s.ntp_sync_status);}
+function renderExperiments(s){
+ $('experimental-auto-wakeup').checked=s.experimental_auto_wakeup===true;
+ $('experimental-manual-control').checked=s.experimental_manual_control===true;
+ for(const id of ['experimental-auto-wakeup','experimental-manual-control','experimental-save'])$(id).disabled=s.experimental_editable!==true;
+ if(!s.experimental_editable)$('experimental-result').textContent='Experimental configuration is invalid or unavailable.';
+}
 async function loadSettings(){
  const s=await api('/api/settings');app.settings=s;$('settings-name').value=s.robot_name;$('settings-timezone').replaceChildren();renderTimezones();$('settings-timezone').value=s.timezone;$('settings-ntp-server').value=s.ntp_server||'';$('settings-area-unit').value=s.area_unit||'m2';
  $('settings-mode').textContent=s.simulated?'SIMULATED':'LOCAL';$('settings-current-time').textContent=`${s.local_datetime.replace('T',' ')} · ${s.timezone}`;
  $('general-save').disabled=!s.editable||!s.options_editable||typeof s.over_ridge!=='boolean'||typeof s.continue_clean!=='boolean';
- $('ssh-submit').disabled=!s.ssh_available;renderOptionValues(s);renderNtp(s);await Promise.all([loadVoices(),loadTelegram()]);
+ $('ssh-submit').disabled=!s.ssh_available;renderExperiments(s);renderOptionValues(s);renderNtp(s);await Promise.all([loadVoices(),loadTelegram()]);
 }
 async function saveSetting(action,value,button){
  button.disabled=true;const result=$('settings-result');result.classList.add('hidden');
@@ -556,6 +577,13 @@ $('general-form').addEventListener('submit',e=>{
  e.preventDefault();
  const values=[['name',$('settings-name').value.trim()],['timezone',$('settings-timezone').value],['ntp_server',$('settings-ntp-server').value.trim()],['area_unit',$('settings-area-unit').value],['over_ridge',String($('settings-over-ridge').checked)],['continue_clean',String($('settings-continue-clean').checked)]];
  saveSettingsGroup('general-form','general-result',values);
+});
+$('experimental-form').addEventListener('submit',e=>{
+ e.preventDefault();
+ saveSettingsGroup('experimental-form','experimental-result',[
+  ['experimental_auto_wakeup',String($('experimental-auto-wakeup').checked)],
+  ['experimental_manual_control',String($('experimental-manual-control').checked)]
+ ]);
 });
 $('settings-volume').addEventListener('input',()=>{$('volume-value').textContent=`${$('settings-volume').value}%`;});
 const pendingVoices=new Map();let audioSaving=false;
@@ -777,9 +805,13 @@ const manualPad=(()=>{
  let active=null,waking=false;
  const available=work=>{const s=app.status;return app.connected&&!app.busy&&s?.mode==='commands'&&s.working_status===work&&s.error==='NoError'&&s.cache_available&&s.local_link_active;};
  function update(){
-  for(const button of document.querySelectorAll('[data-drive]'))button.disabled=waking||(active?active.button!==button||!active.pressed:!available('Standby'));
+  const flags=app.status?.experimental,manual=flags?.manual_control===true,auto=flags?.auto_wakeup===true;
+  $('manual-controls').classList.toggle('hidden',!manual);
+  $('manual-wake').classList.toggle('hidden',!auto);
+  if(active&&!manual)release('Manual control disabled.');
+  for(const button of document.querySelectorAll('[data-drive]'))button.disabled=!manual||waking||(active?active.button!==button||!active.pressed:!available('Standby'));
   $('manual-stop').disabled=!active;
-  $('manual-wake').disabled=Boolean(active)||waking||!available('Hibernating');
+  $('manual-wake').disabled=!auto||Boolean(active)||waking||!available('Hibernating');
  }
  const note=text=>{$('manual-status').textContent=text;};
  const request=(action,body,keepalive=false)=>api('/api/manual/'+action,{method:'POST',body:JSON.stringify(body),keepalive});
@@ -807,7 +839,7 @@ const manualPad=(()=>{
   }catch(e){s.failure=e.message;release();}
  }
  async function press(button){
-  if(active||waking||!available('Standby')||app.page!=='control'||document.hidden)return;
+  if(app.status?.experimental?.manual_control!==true||active||waking||!available('Standby')||app.page!=='control'||document.hidden)return;
   const s={pressed:true,button,session:null,sequence:0,timer:null,finishing:false};active=s;manualHolding=true;update();laserSchedule();button.classList.add('pressed');note('Preparing manual session…');
   try{
    const result=await request('start',{direction:button.dataset.drive});s.session=result.session;
@@ -825,13 +857,14 @@ const manualPad=(()=>{
   button.addEventListener('contextmenu',e=>e.preventDefault());
  }
  $('manual-wake').addEventListener('click',async()=>{
-  if(active||waking||!available('Hibernating'))return;
+  if(app.status?.experimental?.auto_wakeup!==true||active||waking||!available('Hibernating'))return;
   waking=true;manualHolding=true;app.busy=true;update();laserSchedule();note('Waking the robot…');
   try{await api('/api/manual/wake',{method:'POST',body:'{}',timeoutMs:25000});note('Wake confirmed. Waiting for Standby status.');}
   catch(e){note(e.message);}
   finally{waking=false;manualHolding=false;app.busy=false;update();laserSchedule();await refresh();}
  });
  $('manual-stop').addEventListener('click',release);
+ $('manual-controls').addEventListener('toggle',()=>{if(!$('manual-controls').open)release('Manual controls collapsed.');});
  window.addEventListener('blur',()=>release('Window lost focus.'));window.addEventListener('pagehide',()=>release('Page closed.'));
  document.addEventListener('visibilitychange',()=>{if(document.hidden)release('Page hidden.');});
  update();

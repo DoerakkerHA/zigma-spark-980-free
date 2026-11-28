@@ -69,7 +69,7 @@ static int wake_fake(bool check,int lock){
 }
 static void stopped(void){assert(sends>=2&&!strcmp(messages[sends-2],"MoveStop")&&!strcmp(messages[sends-1],"Pause"));}
 int main(void){
- char dir[]="/tmp/manual-test-XXXXXX";assert(mkdtemp(dir));char gate[256],lock[256];snprintf(statusfile,sizeof statusfile,"%s/status",dir);snprintf(gate,sizeof gate,"%s/gate",dir);snprintf(lock,sizeof lock,"%s/lock",dir);setenv("ZIGMA_STATUS_FILE",statusfile,1);setenv("ZIGMA_MANUAL_GATE",gate,1);setenv("ZIGMA_NAV_LOCK",lock,1);manual_profile_check=profile;manual_alive_check=living;manual_read_sample=sampling;manual_event=event;manual_lease=lease;ctl_auto_wake_execute=wake_fake;
+ char dir[]="/tmp/manual-test-XXXXXX";assert(mkdtemp(dir));char experiments[512];snprintf(experiments,sizeof experiments,"%s/experiments.json",dir);setenv("ZIGMA_EXPERIMENTAL_FILE",experiments,1);assert(experimental_set("auto_wakeup",true));assert(experimental_set("manual_control",true));char gate[256],lock[256];snprintf(statusfile,sizeof statusfile,"%s/status",dir);snprintf(gate,sizeof gate,"%s/gate",dir);snprintf(lock,sizeof lock,"%s/lock",dir);setenv("ZIGMA_STATUS_FILE",statusfile,1);setenv("ZIGMA_MANUAL_GATE",gate,1);setenv("ZIGMA_NAV_LOCK",lock,1);manual_profile_check=profile;manual_alive_check=living;manual_read_sample=sampling;manual_event=event;manual_lease=lease;ctl_auto_wake_execute=wake_fake;
  const char *directions[]={"forward","backward","left","right"},*native[]={"MoveFront","MoveBack","MoveLeft","MoveRight"};
  for(int i=0;i<4;i++){reset();char *args[]={"zigmactl","drive",(char*)directions[i],"1200"};assert(control_main(4,args)==0);assert(ms>=1200&&ms<=1700&&sends==6&&events==2);assert(!strcmp(messages[0],native[i^1]));for(int n=1;n<4;n++)assert(!strcmp(messages[n],native[i]));stopped();}
  assert(wake_calls==0);
@@ -159,6 +159,10 @@ int main(void){
  assert(manual_run("MoveFront",0,true)==130&&sends==before_expiry+3);stopped();
  reset();assert(manual_drive("MoveFront",100)==0);int held_begin=sends;lease_kind=4;
  assert(manual_run("MoveFront",0,true)==0);assert(send_times[held_begin+1]-send_times[held_begin]>=1000&&send_times[held_begin+1]-send_times[held_begin]<=1020);
+ /* Auto-wake rollback also applies to drive; the web switch does not remove CLI. */
+ assert(experimental_set("auto_wakeup",false));assert(experimental_set("manual_control",false));
+ reset();wake_calls=0;status("Hibernating","NoError",0);assert(manual_drive("MoveFront",200)==3&&wake_calls==0&&sends==0);
+ reset();assert(manual_drive("MoveFront",200)==0&&wake_calls==0);stopped();
  /* Actual pipe parser: renewal, explicit release, invalid frame and EOF. */
  int pipes[2],saved=dup(0);assert(saved>=0&&!pipe(pipes)&&dup2(pipes[0],0)>=0);double expires=0;
  assert(write(pipes[1],".\n",2)==2);assert(manual_lease_native(&expires)==1);
@@ -169,5 +173,5 @@ int main(void){
  snprintf(packet,sizeof packet,"@%016llx",(unsigned long long)(ms+1600));assert(write(pipes[1],packet,17)==17);assert(manual_lease_native(&expires)==-1);
  snprintf(packet,sizeof packet,"@%016llx",(unsigned long long)(ms));assert(write(pipes[1],packet,17)==17);assert(manual_lease_native(&expires)==2);
  assert(write(pipes[1],".",1)==1);close(pipes[1]);assert(manual_lease_native(&expires)==2);assert(dup2(saved,0)>=0);close(saved);close(pipes[0]);
- unlink(statusfile);unlink(gate);unlink(lock);assert(!rmdir(dir));puts("manual-control tests PASS");return 0;
+ unlink(statusfile);unlink(gate);unlink(lock);assert(!(unlink(experiments),strcat(experiments,".lock"),unlink(experiments),rmdir(dir)));puts("manual-control tests PASS");return 0;
 }

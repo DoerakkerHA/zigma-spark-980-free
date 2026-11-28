@@ -55,7 +55,7 @@ if test "$profile" != ssh;then
 fi
 for dir in /root /root/.ssh /root/etc /root/etc/init.d /root/.zigma-install; do safe_dir "$dir";done
 targets='/root/.ssh/authorized_keys /root/etc/init.d/S98dropbear'
-if test "$profile" != ssh;then safe_dir /root/bin; targets="$targets /root/bin/zigmactl";fi
+if test "$profile" != ssh;then safe_dir /root/bin; targets="$targets /root/bin/zigmactl /root/etc/zigma-experiments.json";fi
 for file in $targets;do
  test ! -L "$file" || fail "Conflicting symlink: $file"
  test ! -e "$file" || test -f "$file" || fail "Conflicting target: $file"
@@ -226,6 +226,19 @@ replace "$stage/ssh-init" /root/etc/init.d/S98dropbear 700
 if test "$profile" != ssh;then
  replace "$stage/payload/tools/zigmactl" /root/bin/zigmactl 700
  replace "$stage/payload/tools/zigmactl-LICENSE-cJSON.txt" /root/bin/zigmactl-LICENSE-cJSON.txt 644
+ # BEGIN EXPERIMENTAL DEFAULTS
+ # Native app identity distinguishes Zigma from Puron/ABIR/RoboJet/OKAMI,
+ # including native-pair overrides. Never replace a saved user preference.
+ if test ! -e /root/etc/zigma-experiments.json;then
+  case "$(sha /root/app_server/wifi_app_server_grit)" in
+   4cf0709919f0e894a5d3ed1c60ca9d6bf11d7c47120077e23f6c13902c5d9a9a|8084000b686d071f8f0590448087ff88d71deee3e55e772c86d41f27d704516c) experimental_default=true;;
+   *) experimental_default=false;;
+  esac
+  printf '{"auto_wakeup":%s,"manual_control":%s}\n' "$experimental_default" "$experimental_default" >"$stage/experiments.json"
+  replace "$stage/experiments.json" /root/etc/zigma-experiments.json 600
+ fi
+ # END EXPERIMENTAL DEFAULTS
+
 fi
 if test "$profile" = full && test "$already" = 0;then
  test "$layout" != overlay || mount -o remount,rw "$mountpoint"

@@ -13,7 +13,7 @@ int main(int argc,char **argv){
   bool moved=false;for(;;){struct pollfd p={.fd=0,.events=POLLIN};if(poll(&p,1,1500)<=0)break;char packet[18]={0};ssize_t n=read(0,packet,17);if(n==0)break;assert(n==17&&packet[0]=='@');double expiry=strtoull(packet+1,NULL,16)/1000.0;if(expiry<=mw_now())break;moved=true;}puts(moved?"synthetic entry and exit":"no entry");return moved?0:9;
  }
  signal(SIGPIPE,SIG_IGN);mode="commands";control_bin=argv[0];
- char fixture[]="/tmp/manual-web-status-XXXXXX";int fixture_fd=mkstemp(fixture);assert(fixture_fd>=0);close(fixture_fd);status_file=fixture;telemetry("Standby","NoError",0);
+ char fixture[]="/tmp/manual-web-status-XXXXXX";int fixture_fd=mkstemp(fixture);assert(fixture_fd>=0);close(fixture_fd);status_file=fixture;telemetry("Standby","NoError",0);char experiments[512];snprintf(experiments,sizeof experiments,"%s.experiments",fixture);setenv("ZIGMA_EXPERIMENTAL_FILE",experiments,1);assert(experimental_set("auto_wakeup",true));assert(experimental_set("manual_control",true));
 
  /* The HTTP route retains authentication before any worker can be created. */
  int auth[2];assert(!socketpair(AF_UNIX,SOCK_STREAM,0,auth));
@@ -21,6 +21,10 @@ int main(int argc,char **argv){
  assert(write(auth[1],request,strlen(request))==(ssize_t)strlen(request));shutdown(auth[1],SHUT_WR);handle(auth[0]);char rejected[2048]={0};assert(read(auth[1],rejected,sizeof rejected-1)>0);assert(strstr(rejected," 401 ")&&!mw_pid);close(auth[0]);close(auth[1]);
 
  cJSON *r=call("start","{\"direction\":\"bad\"}",400);cJSON_Delete(r);assert(!mw_pid);
+ assert(experimental_set("manual_control",false));r=call("start","{\"direction\":\"forward\"}",409);cJSON_Delete(r);assert(!mw_pid);
+ assert(experimental_set("auto_wakeup",false));telemetry("Hibernating","NoError",0);r=call("wake","{}",409);cJSON_Delete(r);assert(!mw_pid);
+ assert(experimental_set("manual_control",true));assert(!experimental_read().auto_wakeup);r=call("wake","{}",409);cJSON_Delete(r);
+ assert(experimental_set("auto_wakeup",true));telemetry("Standby","NoError",0);
  const char *blocked[]={"Hibernating","Pause","CleanDone","DirectionControl","AutoClean","BackCharging","PileCharging"};
  for(unsigned i=0;i<sizeof blocked/sizeof *blocked;i++){telemetry(blocked[i],"NoError",0);r=call("start","{\"direction\":\"forward\"}",409);cJSON_Delete(r);assert(!mw_pid);}
  telemetry("Standby","NoError",20);r=call("start","{\"direction\":\"forward\"}",409);cJSON_Delete(r);
@@ -46,6 +50,6 @@ int main(int argc,char **argv){
  r=call("start","{\"direction\":\"backward\"}",200);snprintf(body,sizeof body,"{\"session\":\"%s\",\"sequence\":1}",str(r,"session",""));cJSON_Delete(r);r=call("renew",body,200);cJSON_Delete(r);
  /* Stalled agent: child exits on its own, even before tick closes the pipe. */
  nap(1800);manual_web_tick();ended();assert(mw_exit==0);
- unlink(fixture);
+ unlink(fixture);unlink(experiments);strcat(experiments,".lock");unlink(experiments);
  puts("manual web adapter PASS: lifetime >10s, expiry, replay, ownership, release and exit codes");return 0;
 }

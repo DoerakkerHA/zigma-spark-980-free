@@ -14,6 +14,9 @@ with tempfile.TemporaryDirectory(prefix='zigma-wake-test-') as folder:
     d = Path(folder)
     audio, status, log, lock = (d / n for n in ('madplay', 'status.json', 'commands', 'lock'))
     binary = d / 'ctl'
+    experiments = d / 'experiments.json'
+    experiments.write_text('{"auto_wakeup":false,"manual_control":false}')
+    os.environ['ZIGMA_EXPERIMENTAL_FILE'] = str(experiments)
     definitions = {'WAKE_MADPLAY': audio, 'ZIGMA_WAKE_STATUS_PATH': status,
                    'WAKE_TEST_LOG': log, 'ZIGMA_WAKE_LOCK': lock}
     subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-I'+str(ROOT/'vendor/cjson'),

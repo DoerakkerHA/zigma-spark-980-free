@@ -163,3 +163,13 @@ when validated (otherwise null). This is not a physical motor-running sensor.
 For the verified Zigma app profile used by Caccamora and Ciccio, state reporting
 uses the separate controller-state cache instead of relying on a system-info
 cache that can retain CleanDone. Memory reads do not prove sensor freshness.
+
+### Experimental feature defaults
+
+Tools and Full installations initialize `/root/etc/zigma-experiments.json`
+only when absent. Automatic wakeup and web manual control default to enabled on
+reviewed Zigma firmware and disabled on other variants, using the native app
+hash rather than the device name or cosmetic brand. A previously saved choice
+is preserved. The two switches can be changed independently in Settings →
+Experimental features; explicit `zigmactl wake` remains available when automatic
+wakeup is disabled. Upgrades do not overwrite this user configuration.

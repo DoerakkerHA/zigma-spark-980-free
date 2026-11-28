@@ -62,7 +62,7 @@ int main(void){
  cJSON_SetValuestring(nv(s,"working_status"),"Malfunction");assert(!nav_idle(s));
  const char *json="{\"FanStatus\":\"0\",\"goto_point\":[20,30]}";assert(nav_json(1,json)==0&&sent_type==1&&!strcmp(sent_json,json));
  char *bad[]={"zigmactl","goto","10","20","unexpected",NULL};sends=0;assert(control_main(5,bad)==2&&sends==0);
- char dir[]="/tmp/navigation-test-XXXXXX";assert(mkdtemp(dir));char status[256],map[256],lock[256],state[256];
+ char dir[]="/tmp/navigation-test-XXXXXX";assert(mkdtemp(dir));char experiments[512];snprintf(experiments,sizeof experiments,"%s/experiments.json",dir);setenv("ZIGMA_EXPERIMENTAL_FILE",experiments,1);assert(experimental_set("auto_wakeup",true));assert(experimental_set("manual_control",true));char status[256],map[256],lock[256],state[256];
  snprintf(status,sizeof status,"%s/status",dir);snprintf(map,sizeof map,"%s/map",dir);snprintf(lock,sizeof lock,"%s/lock",dir);snprintf(state,sizeof state,"%s/state",dir);
  setenv("ZIGMA_STATUS_FILE",status,1);setenv("ZIGMA_MAP_FILE",map,1);setenv("ZIGMA_NAV_LOCK",lock,1);setenv("ZIGMA_STATE_FILE",state,1);
  char *text=cJSON_PrintUnformatted(m);FILE *f=fopen(map,"w");assert(f);fputs(text,f);fclose(f);free(text);
@@ -123,6 +123,15 @@ int main(void){
  char records[1024]={0};f=fopen(journal,"r");assert(f);assert(fread(records,1,sizeof(records)-1,f)>0);fclose(f);
  assert(strstr(records,"\"goto_point\"")&&strstr(records,"\"FanStatus\":\"Pause\""));
  send_log=NULL;unlink(journal);unlink(watchlog);
- unlink(status);unlink(map);unlink(lock);rmdir(dir);
+ /* Rollback sends the original requests from sleep, without wake/revalidation. */
+ assert(experimental_set("auto_wakeup",false));
+ for(int cmd=0;cmd<4;cmd++){
+  tick=1000;scenario=(cmd==0||cmd==3)?4:3;fake_sleep(0);sends=0;wake_calls=0;
+  assert(control_main(counts[cmd],commands[cmd])==0&&wake_calls==0&&sends>0);
+  if(cmd==1){assert(waitpid(-1,&child_status,0)>0&&WIFEXITED(child_status)&&WEXITSTATUS(child_status)==0);}
+ }
+ unlink(watchlog);
+
+ unlink(status);unlink(map);unlink(lock);(unlink(experiments),strcat(experiments,".lock"),unlink(experiments),rmdir(dir));
  cJSON_Delete(s);cJSON_Delete(m);return 0;
 }

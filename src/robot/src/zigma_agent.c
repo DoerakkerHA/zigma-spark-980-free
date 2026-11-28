@@ -24,6 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "cJSON.h"
+#include "zigma_experimental.h"
 #include "zigma_timezone.h"
 
 #define LIMIT 32768
@@ -251,11 +252,17 @@ static bool update_map_reset(void);
 #include "zigma_command_feedback.h"
 #include "zigma_wifi.h"
 static const char *firmware_brand(void);
+static void experimental_view(cJSON *out,bool settings){
+ struct zigma_experiments e=experimental_read();
+ if(settings){setbool(out,"experimental_auto_wakeup",e.auto_wakeup);setbool(out,"experimental_manual_control",e.manual_control);setbool(out,"experimental_editable",e.valid);}
+ else{cJSON *o=cJSON_CreateObject();setbool(o,"auto_wakeup",e.auto_wakeup);setbool(o,"manual_control",e.manual_control);cJSON_AddItemToObject(out,"experimental",o);}
+}
 static cJSON *status_json(void) {
  update_map_reset();
  demo_tick(); cJSON *o=NULL;
  if(status_file){char *s=read_file(status_file,65536);if(s){o=strict_json(s);free(s);}}
  if(!cJSON_IsObject(o)){cJSON_Delete(o);o=cJSON_CreateObject();}
+ experimental_view(o,false);
  setstr(o,"firmware_brand",!strcmp(mode,"demo")?"zigma":firmware_brand());
  cJSON_AddStringToObject(o,"mode",mode);cJSON_AddStringToObject(o,"robot",str(state,"robot_name",robot));cJSON_AddNumberToObject(o,"server_time",time(NULL));cJSON_AddStringToObject(o,"timezone",current_zone);cJSON_AddStringToObject(o,"area_unit",str(state,"area_unit","m2"));
  if(!strcmp(mode,"demo")){
@@ -280,7 +287,7 @@ static cJSON *status_json(void) {
   if(!get(o,"working_status"))setstr(o,"working_status","unknown");
   setstr(o,"source","external_status_file");
  }
- cJSON *caps=cJSON_CreateObject();cJSON_AddBoolToObject(caps,"basic_control",!strcmp(mode,"demo")||control_bin);cJSON_AddBoolToObject(caps,"map_edit",!reset_waiting()&&(!strcmp(mode,"demo")||zones_bin));cJSON_AddBoolToObject(caps,"area_clean",!reset_waiting()&&(!strcmp(mode,"demo")||area_bin));cJSON_AddBoolToObject(caps,"zone_restriction_classes",strcmp(str(o,"app_server_profile",""),"robojet-issue08")!=0);cJSON_AddItemToObject(o,"capabilities",caps);
+ cJSON *caps=cJSON_CreateObject();cJSON_AddBoolToObject(caps,"basic_control",!strcmp(mode,"demo")||control_bin);cJSON_AddBoolToObject(caps,"map_edit",!reset_waiting()&&(!strcmp(mode,"demo")||zones_bin));cJSON_AddBoolToObject(caps,"area_clean",!reset_waiting()&&(!strcmp(mode,"demo")||area_bin));cJSON_AddBoolToObject(caps,"zone_restriction_classes",strcmp(str(o,"app_server_profile",""),"robojet-issue08")!=0);cJSON_AddBoolToObject(caps,"goto",!reset_waiting()&&(!strcmp(mode,"demo")||control_bin));cJSON_AddItemToObject(o,"capabilities",caps);
  setbool(o,"map_reset_pending",reset_waiting());cJSON *transition=get(state,"map_reset_pending");if(transition&&!strcmp(str(transition,"operation",""),"restore"))cJSON_AddItemToObject(o,"map_restore",cJSON_Duplicate(transition,1));
  if(reset_waiting()||time(NULL)-num(transition,"completed_at",0)<15)cJSON_DeleteItemFromObjectCaseSensitive(o,"navigation_pose");
  cJSON *geometry=get(o,"map_geometry");double geometry_age=time(NULL)-num(geometry,"cache_read_at",0);
@@ -356,7 +363,31 @@ static bool issue_zones(cJSON *body,char *err,size_t cap){
  done:free(payload);cJSON_Delete(map);cJSON_Delete(st);cJSON_Delete(target);cJSON_Delete(wire);return ok;
 }
 
+static cJSON *demo_map(void);
+static bool issue_goto(cJSON *body,char *err,size_t cap){
+ cJSON *map=demo_map(),*context=get(body,"map_context");bool ok=false;
+ snprintf(err,cap,"The map changed or destination is invalid; select the point again");
+ if(reset_waiting()||cJSON_IsTrue(get(map,"reset_pending"))||!cJSON_IsTrue(get(map,"available"))||!*str(map,"map_id","")||strcmp(str(map,"map_id",""),str(context,"map_id","")))goto done;
+ const char *dimensions[]={"width","height"};
+ for(int i=0;i<2;i++)if(!cJSON_IsNumber(get(map,dimensions[i]))||!cJSON_Compare(get(map,dimensions[i]),get(context,dimensions[i]),1))goto done;
+ cJSON *origin=get(map,"map_origin");if(cJSON_GetArraySize(origin)!=2||!cJSON_Compare(origin,get(context,"map_origin"),1))goto done;
+ int xy[2];const char *keys[]={"x","y"};
+ for(int i=0;i<2;i++){
+  cJSON *n=get(body,keys[i]),*o=cJSON_GetArrayItem(origin,i);double size=get(map,dimensions[i])->valuedouble;
+  if(!cJSON_IsNumber(n)||!isfinite(n->valuedouble)||floor(n->valuedouble)!=n->valuedouble||fabs(n->valuedouble)>20000||!cJSON_IsNumber(o)||!isfinite(o->valuedouble)||floor(o->valuedouble)!=o->valuedouble||!isfinite(size)||size<=0||n->valuedouble+o->valuedouble<0||n->valuedouble+o->valuedouble>=size)goto done;
+  xy[i]=(int)n->valuedouble;
+ }
+ if(!strcmp(mode,"demo")){event("command","Go-to destination selected · simulation");ok=true;goto done;}
+ if(!control_bin){snprintf(err,cap,"Go-to control is unavailable");goto done;}
+ /* zigmactl rechecks recent status, idle state, map bounds and the optional wake. */
+ char x[16],y[16];snprintf(x,sizeof x,"%d",xy[0]);snprintf(y,sizeof y,"%d",xy[1]);char *args[]={(char*)control_bin,"goto",x,y,NULL};
+ if(run_process_timed(args,NULL,0,20)){snprintf(err,cap,"Go-to failed or timed out; inspect the robot before retrying");goto done;}
+ event("command","Go-to destination dispatched; arrival not confirmed");ok=true;
+ done:cJSON_Delete(map);return ok;
+}
+
 static bool issue(const char *action,cJSON *body,char *err,size_t cap) {
+ if(!strcmp(action,"goto"))return issue_goto(body,err,cap);
  /* Fan-only requests must never enter the clean/resume state machine. */
  if(!strcmp(action,"setfan")){
   int power=fan_power(body);
@@ -404,6 +435,7 @@ static cJSON *demo_map(void) {
  if(map_file){char *s=read_file(map_file,2*1024*1024);if(s){cJSON *o=strict_json(s);free(s);if(o){setstr(o,"source","external_map_file");cJSON *estimate=get(o,"position_estimate");struct timespec estimate_now;clock_gettime(CLOCK_REALTIME,&estimate_now);double age=estimate_now.tv_sec+estimate_now.tv_nsec/1e9-(cJSON_IsNumber(get(estimate,"received_at"))?get(estimate,"received_at")->valuedouble:0);if(age<0||age>6)cJSON_DeleteItemFromObjectCaseSensitive(o,"position_estimate");return o;}}}
  if(strcmp(mode,"demo")){cJSON *o=cJSON_CreateObject();cJSON_AddBoolToObject(o,"available",false);return o;}
  cJSON *o=cJSON_CreateObject(),*cells=cJSON_CreateArray();int w=120,h=90;
+ cJSON_AddStringToObject(o,"map_id","demo");int origin[2]={0,0};cJSON_AddItemToObject(o,"map_origin",cJSON_CreateIntArray(origin,2));
  for(int y=0;y<h;y++)for(int x=0;x<w;x++){
   int v=3;bool in=(x>=9&&x<=108&&y>=10&&y<=77);
   if(in){v=0;if(x==9||x==108||y==10||y==77)v=1;
@@ -526,6 +558,7 @@ static cJSON *settings_json(void){
  if(!cJSON_IsObject(o)){cJSON_Delete(o);o=cJSON_CreateObject();setstr(o,"hostname",str(state,"hostname","demo-robot"));setstr(o,"timezone",str(state,"timezone",current_zone));}
  const char *zone=str(o,"timezone",current_zone);if(strlen(zone)<sizeof(current_zone)){snprintf(current_zone,sizeof(current_zone),"%s",zone);zigma_zone_apply(current_zone);}
  setstr(o,"robot_name",str(state,"robot_name",robot));setbool(o,"editable",!strcmp(mode,"demo")||settings_bin);setbool(o,"simulated",!strcmp(mode,"demo"));
+ experimental_view(o,true);
  setstr(o,"area_unit",str(state,"area_unit","m2"));
  cJSON_AddItemToObject(o,"timezones",timezone_list());setbool(o,"ssh_available",ssh_keys_file!=NULL);setbool(o,"audio_available",voices_dir!=NULL);
  cJSON *telemetry=NULL;
@@ -539,6 +572,12 @@ static cJSON *settings_json(void){
 }
 static bool settings_apply(cJSON *input,char *error,size_t cap){
  const char *action=str(input,"action",""),*value=str(input,"value","");char host[64]={0};const char *arg=value;
+ if(!strcmp(action,"experimental_auto_wakeup")||!strcmp(action,"experimental_manual_control")){
+  if(strcmp(value,"true")&&strcmp(value,"false")){snprintf(error,cap,"Experimental setting must be true or false");return false;}
+  if(!experimental_set(action+13,!strcmp(value,"true"))){snprintf(error,cap,"Could not save experimental settings; check the configuration file");return false;}
+  return true;
+ }
+
  bool local=!strcmp(action,"area_unit"),option=!strcmp(action,"volume")||!strcmp(action,"over_ridge")||!strcmp(action,"continue_clean");
  if(strcmp(action,"name")&&strcmp(action,"timezone")&&strcmp(action,"ntp_server")&&strcmp(action,"ntp_sync")&&!local&&!option){snprintf(error,cap,"Unknown setting; the clock uses automatic NTP");return false;}
  if(!strcmp(mode,"commands")&&!local&&!(option?options_bin:settings_bin)){snprintf(error,cap,"Settings adapter unavailable");return false;}

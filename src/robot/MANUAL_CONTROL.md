@@ -288,3 +288,39 @@ The user confirmed the web controls worked after the V1.41 agent / V1.34 CLI
 updates, except Dock from sleep. After installing V1.42 and refreshing the web,
 the user confirmed that Dock from sleep also worked. These observations apply
 to Caccamora; no cross-profile physical validation is implied.
+
+## V1.35 CLI / V1.43 agent: configurable experimental features
+
+Settings → Experimental features contains two independent, saved switches:
+
+- Automatic wakeup: controls wake-before-drive/dock/goto/gotoblock/dockblock
+  and the web Wake button. When disabled, the automatic wake phase is skipped;
+  the requested command's original admission checks remain. Explicit
+  `zigmactl wake` and `wake --check` are always available.
+- Enable manual control: shows/hides the web directional pad and its Stop button,
+  and gates manual start/renew requests on the agent. It does not remove the
+  explicit CLI drive/hold/stop commands. Enabling it alone does not enable wake.
+
+Both switches are stored as JSON booleans in `/root/etc/zigma-experiments.json`,
+shared by agent and CLI. Settings writes lock, preserve the other switch, fsync
+and atomically replace the file. They take effect without a restart for new
+commands. A change does not cancel an already running automatic wake. Invalid
+configuration disables both features and is not silently overwritten.
+
+Tools and Full installations create the file only if absent: both true for the
+reviewed native Zigma app hashes (original/Issue01b/Issue04/4.5.56), both false
+for Puron, RoboJet, ABIR, OKAMI and unknown firmware. Existing saved choices are
+never replaced by installation or software upgrades. Upgrades from older builds
+with no file use the same hash-based defaults until settings are saved. The
+cosmetic web brand is not used for this decision. Enabling a feature does not
+bypass the existing firmware, identity or state guards.
+
+Host tests cover all catalogued installer profiles and saved combinations,
+independent settings API writes, concurrent updates, invalid configuration,
+web visibility/API gating, navigation with auto-wake disabled, drive admission,
+and explicit Wake with both switches off. These are software tests; they do not
+establish physical compatibility on other robot variants.
+
+### Map Go-to
+
+The Go-to map tool dispatches `zigmactl goto X Y` on a click or tap release. Dragging, cancelled pointers and changed map contexts do not dispatch. Live grid coordinates (including aligned Detailed view selections) are converted using the current map origin. The agent checks the map identity, dimensions, origin and destination bounds; the CLI retains its status, navigation and configurable automatic-wake checks. The UI reports dispatch, not confirmed arrival, and returns to Explore after a selection. Path-only and Laser views do not offer destination selection.

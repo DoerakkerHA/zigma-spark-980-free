@@ -30,6 +30,7 @@ static bool mw_admit(const char *expected){
 static void manual_web_api(int fd,const char *action,cJSON *input){
  manual_web_tick();
  if(!strcmp(action,"wake")){
+  if(!experimental_read().auto_wakeup){error_response(fd,409,"Experimental wakeup is disabled");return;}
   if(mw_pid||!mw_admit("Hibernating")){error_response(fd,409,"Wake requires a sleeping robot with recent status and no active manual session");return;}
   char *args[]={(char*)control_bin,"wake",NULL};
   int code=run_process_timed(args,NULL,0,20);
@@ -37,6 +38,7 @@ static void manual_web_api(int fd,const char *action,cJSON *input){
   cJSON *result=cJSON_CreateObject();setstr(result,"state","wake_confirmed");json_response(fd,200,result);return;
  }
  if(!strcmp(action,"start")){
+  if(!experimental_read().manual_control){error_response(fd,409,"Experimental manual control is disabled");return;}
   const char *d=str(input,"direction","");
   if(strcmp(d,"forward")&&strcmp(d,"backward")&&strcmp(d,"left")&&strcmp(d,"right")){error_response(fd,400,"Invalid direction");return;}
   if(strcmp(mode,"commands")||!control_bin){error_response(fd,409,"Manual control requires a connected robot");return;}
@@ -60,6 +62,7 @@ static void manual_web_api(int fd,const char *action,cJSON *input){
  if(!strcmp(action,"stop")){manual_web_release();mw_reply(fd);return;}
  if(!strcmp(action,"status")){mw_reply(fd);return;}
  if(!strcmp(action,"renew")){
+  if(!experimental_read().manual_control){manual_web_release();error_response(fd,409,"Experimental manual control is disabled");return;}
   cJSON *seq=get(input,"sequence");
   if(mw_expired){error_response(fd,409,"Manual heartbeat expired (1.5 s without renewal); release and press again");return;}
   if(!mw_pid||mw_pipe<0){error_response(fd,409,"Manual worker ended or was released; release and press again");return;}
