@@ -246,7 +246,7 @@ static void demo_tick(void) {
  if(strcmp(mode,"demo"))return;
  if(!strcmp(activity,"returning")&&time(NULL)-action_at>8){strcpy(activity,"charging");event("state","At the dock · simulation");save_state();}
 }
-static bool reset_waiting(void){cJSON *p=get(state,"map_reset_pending");const char *phase=str(p,"phase","");return cJSON_IsObject(p)&&strcmp(phase,"not_sent")&&strcmp(phase,"new_map_observed");}
+static bool reset_waiting(void){cJSON *p=get(state,"map_reset_pending");const char *phase=str(p,"phase","");return cJSON_IsObject(p)&&strcmp(phase,"not_sent")&&strcmp(phase,"new_map_observed")&&strcmp(phase,"superseded");}
 static bool update_map_reset(void);
 #include "zigma_command_feedback.h"
 #include "zigma_wifi.h"
@@ -605,11 +605,32 @@ static void migrate_event_language(void){cJSON *item;cJSON_ArrayForEach(item,get
 }}
 static bool access_key_valid(const char *key){size_t n=strlen(key);if(n<12||n>128)return false;for(const unsigned char *p=(const unsigned char*)key;*p;p++)if(*p<33||*p>126)return false;return true;}
 static cJSON *native_map_id(void);
+static bool saved_id(const char *id);
 static cJSON *restore_helper(const char *op,cJSON *input);
+/* A later valid publication can supersede an abandoned restore, but elapsed
+ * time alone must never expose the pre-operation map or claim restore success. */
+static bool restore_superseded(cJSON *pending,cJSON *map,cJSON *native,double now){
+ const char *id=str(map,"map_id","");
+ double at=num(pending,"at",0),published=num(map,"snapshot_read_at",0);
+ double width=num(map,"width",0),height=num(map,"height",0);
+ return !strcmp(str(pending,"operation",""),"restore")&&
+  isfinite(at)&&isfinite(published)&&at>0&&published>=at+600&&published<=now&&
+  saved_id(id)&&strcmp(id,"0")&&!strcmp(id,str(native,"id",""))&&
+  cJSON_IsTrue(get(map,"available"))&&cJSON_IsArray(get(map,"cells"))&&
+  width>1&&height>1&&width<=4096&&height<=4096&&floor(width)==width&&floor(height)==height&&
+  cJSON_GetArraySize(get(map,"cells"))==width*height;
+}
 static bool update_map_reset(void){
  if(!reset_waiting())return false;
  cJSON *pending=get(state,"map_reset_pending"),*map=demo_map(),*native=native_map_id();const char *id=str(map,"map_id","");
  bool restoring=!strcmp(str(pending,"operation",""),"restore");
+ if(restore_superseded(pending,map,native,time(NULL))){
+  setstr(pending,"phase","superseded");setstr(pending,"observed_map_id",id);
+  setnum(pending,"completed_at",time(NULL));
+  event("maps","Old restoration superseded by a later valid robot map; restoration success remains unconfirmed");
+  save_state();cJSON_Delete(native);cJSON_Delete(map);return true;
+ }
+
  /* A boot-time clock correction can move publication time before dispatch.
   * A changed ID or changed snapshot still proves a new publication; native
   * restore result/ID/time checks below remain mandatory. */

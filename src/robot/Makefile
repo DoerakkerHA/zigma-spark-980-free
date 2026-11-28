@@ -133,3 +133,9 @@ test-wake:
 	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) tests/test_wake.c $(CJSON) -lm -o build/tests/test-wake
 	build/tests/test-wake
 	python3 tests/test_wake_process.py
+
+.PHONY: test-map-reset
+test-map-reset:
+	mkdir -p build/tests
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DNOR_EMBED tests/test_map_reset.c src/zigma_nor_backup.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-map-reset
+	build/tests/test-map-reset
