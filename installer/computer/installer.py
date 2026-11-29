@@ -169,6 +169,9 @@ case "$layout:${kernel_sha:-}:${rootfs_sha:-}" in"""]
     for name, variant in catalog['variants'].items():
         layout = variant['layout']
         files = variant['files']
+        strict = variant.get('strict', False)
+        if not isinstance(strict, bool):
+            raise ValueError('Invalid firmware strict policy')
         for path, digest in files.items():
             if not re.fullmatch(path_pattern, path) or not re.fullmatch(r'[a-f0-9]{64}', digest):
                 raise ValueError('Invalid firmware catalog entry')
@@ -192,7 +195,8 @@ case "$layout:${kernel_sha:-}:${rootfs_sha:-}" in"""]
         selectors.add(selector)
         lines += [selector + ')', ' firmware_variant=' + shlex.quote(name),
                   ' firmware_wifi_bin=' + shlex.quote(wifi_bin),
-                  ' firmware_wifi_libs=' + shlex.quote(wifi_libs)]
+                  ' firmware_wifi_libs=' + shlex.quote(wifi_libs),
+                  ' firmware_strict=' + ('1' if strict else '0')]
         native_paths = ('/root/app_server/wifi_app_server_grit', '/root/hoslam/demo_rplidar')
         component_profiles = variant.get('component_profiles', [])
         if not isinstance(component_profiles, list):

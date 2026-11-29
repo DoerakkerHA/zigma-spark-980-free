@@ -126,6 +126,10 @@ static void status_message(const cJSON *in){
   cJSON_AddStringToObject(o,"error",name);
  }
  finite_number(o,in,"BatteryLevel","battery_level",0,100,1);
+ finite_number(o,in,"CleanArea","vendor_clean_area_raw",0,100000,1);
+ finite_number(o,in,"CleanTime","vendor_clean_time_raw",0,1000000,1);
+ cJSON_DeleteItemFromObjectCaseSensitive(o,"complete_status_report");
+ cJSON_AddBoolToObject(o,"complete_status_report",cJSON_IsString(get(in,"WorkStatus"))&&strcmp(known_state(get(in,"WorkStatus")),"unknown")&&cJSON_IsNumber(get(in,"BatteryLevel"))&&cJSON_Compare(get(in,"BatteryLevel"),get(o,"battery_level"),1)&&cJSON_IsNumber(get(in,"CleanArea"))&&cJSON_Compare(get(in,"CleanArea"),get(o,"vendor_clean_area_raw"),1)&&cJSON_IsNumber(get(in,"CleanTime"))&&cJSON_Compare(get(in,"CleanTime"),get(o,"vendor_clean_time_raw"),1)&&get(in,"ErrorInfo")&&cJSON_IsString(get(o,"error"))&&strcmp(get(o,"error")->valuestring,"unknown"));
  finite_number(o,in,"CleanArea","clean_area_m2",0,100000,1);
  finite_number(o,in,"CleanTime","clean_time_s",0,1000000,60);
  cJSON_DeleteItemFromObjectCaseSensitive(o,"statistics_units_source");cJSON_AddStringToObject(o,"statistics_units_source","vendor_history_contract");

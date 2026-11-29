@@ -188,9 +188,9 @@ function renderStatus() {
  const paused=['paused','Pause'].includes(s.working_status),cleaning=['cleaning','AutoClean','PlanningRect'].includes(s.working_status),docked=['charging','PileCharging'].includes(s.working_status);
  $('primary-command-label').textContent=paused?'Resume cleaning':'Start cleaning';
  $('clean-fan-power').disabled=app.busy||!app.connected||!s.capabilities.basic_control;
- $('primary-command').disabled=app.busy || !app.connected || !s.capabilities.basic_control || (s.fresh&&cleaning) || (s.fresh&&['returning','BackCharging'].includes(s.working_status));
- $('pause-command').disabled=app.busy || !app.connected || !s.capabilities.basic_control || (s.fresh&&!(cleaning || ['returning','BackCharging'].includes(s.working_status)));
- $('dock-command').disabled=app.busy || !app.connected || !s.capabilities.basic_control || (s.fresh&&docked);
+ $('primary-command').disabled=app.busy || !app.connected || !s.capabilities.basic_control;
+ $('pause-command').disabled=app.busy || !app.connected || !s.capabilities.basic_control;
+ $('dock-command').disabled=app.busy || !app.connected || !s.capabilities.basic_control;
  document.querySelector('[data-tool="goto"]').disabled=!gotoReady();
  document.querySelector('[data-tool="area"]').disabled=!editableMapFrame()||!app.map?.available||app.busy||Boolean(app.activeArea?.locked)||!app.connected||!s.capabilities.area_clean||!geometryIdle(s,true);
  const zoneButton=document.querySelector('[data-tool="zone"]');zoneButton.disabled=!zoneEditingReady();zoneButton.title=zoneEditingReady()?'Create a no-go zone':!app.connected?'Connect to the robot first':!s.capabilities.map_edit?'Reload the page to load the zone editor':!(s.fresh||(s.cache_available&&s.local_link_active))?'Waiting for recent robot status and local communication':app.activeArea?.locked?'Waiting for area cleaning to finish':app.pendingZones?'Waiting for the robot to confirm the previous zone update':'Zone editing requires an idle robot with no error';
