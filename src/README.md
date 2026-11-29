@@ -111,7 +111,7 @@ Observer V1.17 selects the passive navigation layout by the exact running execut
 
 ### RoboJet Issue08: reduced navigation and map position fallback
 
-For the current feature inventory, see [RoboJet Issue08 support and limitations](../hack/ROBOJET_ISSUE08_SUPPORT.md).
+For the current feature inventory, see [RoboJet Issue08 support and limitations](../robot-variants/robojet-x-one-issue08.md).
 
 Observer V1.18 recognizes navigation SHA-256
 `f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c`
@@ -211,7 +211,7 @@ and idle checks, backups, checksum validation and native/map-publication
 confirmation. A same-map restore with three no-go polygons was verified on Ciccia;
 a cross-ID import also succeeded. The converted map retained its file and ID
 after reboot but did not republish its live grid, so full reload remains unvalidated. See
-[native import and validation](../hack/ROBOJET_MAP_IMPORT.md). No native IPC is
+[native import and validation](../robot-variants/robojet-x-one-issue08.md). No native IPC is
 sent by catalog or preview operations. Synthetic regression tests: `make -C src/robot test-map-formats
 test-map-native`. No private maps are included in the repository.
 
@@ -250,6 +250,6 @@ they are never silently treated as an empty zone set.
 
 Both operations are enabled through the reviewed type-27 navigation message,
 with exact paired hashes, queue ownership, ID/revision and backup checks. The app
-has ClearMap but no del_local_map JSON handler. See [protocol review](../hack/ROBOJET_MAP_DELETE.md).
+has ClearMap but no del_local_map JSON handler. See [protocol review](../robot-variants/robojet-x-one-issue08.md).
 Offline tests and ARM build cover this update; no robot deletion/reset was tested
 and the update is included in the regenerated RC17 archives.

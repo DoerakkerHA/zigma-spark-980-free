@@ -1,0 +1,273 @@
+# zigma-spark-980 — Issue 01b
+
+[All robot variants](README.md) · Documentation snapshot: 2026-11-29 · Firmware identity: `direct-kernel16`
+
+## 1. Summary and compatibility
+
+Linux 4.14.14 **#16**, **direct** flash layout, **zigma** native protocol family. Modern saved-map reader (relo 6/7); passive CommVSLAM pose/scan profile implemented. Exact received map versions must be checked per file.
+
+**State key:** implemented = supported by the current software; verified = observed on this variant; pending = not yet established; not implemented = no supporting functionality. Firmware recognition does not guarantee that every operation completes successfully.
+
+| Capability | Implementation status | Validation / limitation |
+| --- | --- | --- |
+| SSH / Tools / Full | Catalogued | Exact base and complete required component checks must pass. |
+| Basic clean / pause / dock / fan | Implemented | Dispatch enabled; physical completion is not implied by queue success. |
+| Status / battery / settings | Implemented | Exact app cache; cache read time is not measurement time. |
+| Area / cleaning time | Implemented | See the statistics fields and units for this firmware; cache availability does not establish measurement freshness. |
+| Active map | Implemented | Unavailable if the native cache is absent; no saved-map substitution. |
+| Saved-map preview | Implemented | Modern saved-map reader (relo 6/7); passive CommVSLAM pose/scan profile implemented. Exact received map versions must be checked per file. |
+| Map restore | Implemented for reviewed formats | Requires native import contract; see the map format and native import requirements. |
+| Native individual map deletion | Implemented adapter | Protected-library deletion is a different operation. |
+| No-go polygons | Implemented | Readback does not prove persistence or physical avoidance. |
+| Separate no-vacuum / no-mop | Implemented | Classified polygon record. |
+| Virtual-wall editing | Pending / see native adapter | Do not infer wall writing from polygon support. |
+| Live LiDAR | Implemented profile | Exact navigation hash required; zero/unavailable data is not a live scan. |
+| Active pose / heading | Implemented cache reader | Cached coordinates do not establish fresh physical localization. |
+| Go-to / rectangle cleaning | Implemented dispatch | Frame, units and actual completion require independent evidence. |
+| Measured arrival confirmation | Pending | Fresh sensor time required; cached match is not arrival. |
+| Manual drive / held directions | Not enabled for this target | No independently enabled manual-drive target established for this case; the current manual adapter is restricted to Caccamora. Basic clean/pause/dock are separate. |
+| Absolute heading command | Not implemented | No verified public adapter. |
+| Cold boot / original hardware | See section 9 | See the outstanding limitations for this variant. |
+
+## 2. Identity and provenance
+
+| Property | Value |
+| --- | --- |
+| Case | zigma-spark-980/issue-01b |
+| Installer base | direct-kernel16 |
+| Component/native pair | base pair |
+| Kernel | Linux 4.14.14 #16 |
+| App SHA-256 | `4cf0709919f0e894a5d3ed1c60ca9d6bf11d7c47120077e23f6c13902c5d9a9a` |
+| Navigation SHA-256 | `b10fc7b48d1bdb990a2c37b82f7d45fa4fd7358f428f42d58ae885aca2970255` |
+| Wi-Fi executables | /usr/bin |
+| Wi-Fi library search | /usr/lib:/lib |
+| Hardware identity | Model/case name identifies provenance; a shared executable is not proof of identical MCU, LiDAR or calibration. |
+
+The received backup identifies the original firmware sample. It may already contain SSH bootstrap changes. Hashes identify exact bytes; private firmware images and device configuration are not distributed here.
+
+| Firmware sample | Whole-image SHA-256 |
+| --- | --- |
+| Received original | `e69d2505ed8f43be27da4a6270b7b8ba836471d6e7da802f7b7fdbcd93372617` |
+
+## 3. Flash layout and partition hashes
+
+All offsets are from byte zero of the NOR image, with exclusive end addresses. Hashes below cover the **entire partition including padding**, not just the embedded filesystem or kernel.
+
+| MTD | Region | Start | Size (hex / bytes) | End exclusive |
+| --- | --- | --- | --- | --- |
+| 0 | uboot | 0x0 | 0x100000 / 1048576 | 0x100000 |
+| 1 | dtb | 0x100000 | 0x10000 / 65536 | 0x110000 |
+| 2 | kernel | 0x110000 | 0x300000 / 3145728 | 0x410000 |
+| 3 | rootfs | 0x410000 | 0x600000 / 6291456 | 0xa10000 |
+| 4 | data | 0xa10000 | 0x15f0000 / 23003136 | 0x2000000 |
+
+Data is mounted at `/root`; vendor executables live in this writable JFFS2 tree.
+
+### Original partition inventory
+
+| Region | Start | Size | SHA-256 |
+| --- | --- | --- | --- |
+| uboot | 0x0 | 0x100000 | `f50232bdbcc66ae9016af4bcd1d80825c895b23349e01e5022b1000bc9496e80` |
+| dtb | 0x100000 | 0x10000 | `c8189701d5e4959d7f2c2e812e655d998cf06dd6988112e7483fdd8636ec82c4` |
+| kernel | 0x110000 | 0x300000 | `0c34365f28425204029bd194d4797b703814ec4fe50125a764ff09f6a10b3d41` |
+| rootfs | 0x410000 | 0x600000 | `4034127dee238bc823c90b6a5afb5ee66f3efed64cd8d9130019d23b1ec872a3` |
+| data | 0xa10000 | 0x15f0000 | `fa5f475faff6db7a4c06dc562d3b9e39f934ec7a3bb6fb602919e5c3f4a63cc8` |
+
+## 4. Executables and component hashes
+
+These are the installer’s reviewed expected hashes, with component overrides applied. They are acceptance inputs, not a new measurement of a running robot. Numeric calibration templates and explicit alternatives retain their own scope.
+
+| Runtime path | Expected SHA-256 |
+| --- | --- |
+| /bin/busybox | `1e81aa78ca0fd0bb74133c35f8b3c033d858d0fb362b78b5f3984970599a0e27` |
+| /dev/mtd1 | `c8189701d5e4959d7f2c2e812e655d998cf06dd6988112e7483fdd8636ec82c4` |
+| /dev/mtd2 | `0c34365f28425204029bd194d4797b703814ec4fe50125a764ff09f6a10b3d41` |
+| /dev/mtd3 | `4034127dee238bc823c90b6a5afb5ee66f3efed64cd8d9130019d23b1ec872a3` |
+| /etc/init.d/S70user | `dcfe47f7fda31f66bcef490719aff2eb9ac635bfd8a954162367e03acedad2d4` |
+| /etc/inittab | `1fa0bd9865c42c44fa045f63abe7b91fe975180c94964ca32f02cb9f0e4a22b4` |
+| /root/app_server/daemon | `6af2edd1f967e049cf2ea096dd4b19118d67072ff110ab43e2d323c2aa396107` |
+| /root/app_server/wifi_app_server_grit | `4cf0709919f0e894a5d3ed1c60ca9d6bf11d7c47120077e23f6c13902c5d9a9a` |
+| /root/bin/hold380 | `eec3bbb4eb729d4f15e2dd2003c3d69882d080099035811f1223ebf4db71ec99` |
+| /root/etc/init.d/S70yg | `d700033a380b880f8a68a0d67f80ae012cfdec0733f43ff4f0305bb67bf04a35` |
+| /root/etc/init.d/S99daemon | `8996c8426d0c86b6ac0868a5bc037419bf612914961619fcc83b57788cd38841` |
+| /root/etc/udhcpc.script | `7f9428aae1e5f35592b21e418c3d366cc91c7c6e58e07a02771d929f1a0f8a7a` |
+| /root/hoslam/demo_rplidar | `b10fc7b48d1bdb990a2c37b82f7d45fa4fd7358f428f42d58ae885aca2970255` |
+| /root/modules/8189fs.ko | `1b20e5720dba89ae0d29f06c5af8ae39ee5e2205ef72039c5ec4f9149c490ecc` |
+| /root/yg/ygclient | `2bc882825a5d8d56286f5f792add41a842593d292ee059317ff2d3fbc8c95d2e` |
+| /usr/bin/hostapd | `17f9aa7ba04653d10026b815a3ee97bb407cae9ca2ee5d542bc975b86848174f` |
+| /usr/bin/wpa_cli | `a938d8b857711cb94ce1fcf03d2560e0cc30ab2114df8b07764c40329d18291b` |
+| /usr/bin/wpa_supplicant | `471adf407c968deb82eeb5a759644df597e34a8d9541637ede56c420b3fc5a1b` |
+| /usr/lib/libnl.so.1 | `5286469bf4c3720c1126c2b54f6a0f2e648b7dc738ef91fffeb1edae488ad08f` |
+| /usr/sbin/dropbear | `4384269322e256de64f34cbff3d3a9f08735f86e5a4a27daff3997ad3dcbff06` |
+
+### Archived filesystem binary/library inventory
+
+Paths retain the archive namespace (for example `/upper`); these are regular-file hashes from the firmware inventory, distinct from installer expectations. Symlink contents, private settings, maps and credentials are excluded. SquashFS files not present in this writable-tree inventory are not implied to be absent.
+
+| Archived path | Bytes | SHA-256 |
+| --- | --- | --- |
+| /app_server/daemon | 17112 | `6af2edd1f967e049cf2ea096dd4b19118d67072ff110ab43e2d323c2aa396107` |
+| /app_server/ulog_transfer | 34888 | `33b463ca512484d1278ce783d8fc029e92bb5fc73c458f819ffca368903ff376` |
+| /app_server/wifi_app_server_grit | 126456 | `4cf0709919f0e894a5d3ed1c60ca9d6bf11d7c47120077e23f6c13902c5d9a9a` |
+| /bin/_poweroff | 444 | `d5c776dc53aef2dda8e2aa647e6c270421dca7c08bd9075280b5567410f2665f` |
+| /bin/_poweron | 181 | `0ae6d95d579741422036ef2dd577e0a4a2accfa989832542b0562acd41f00ee6` |
+| /bin/audio_player | 598 | `770088607c800465ceb67a8d25f3a0b8ee78bfcc1617ae958854baa19c904a6a` |
+| /bin/bt.sh | 1284 | `c39796f4dad0d53606d0a433f24a0b0aa261c156ee7dc198c37477a07e090eec` |
+| /bin/connectap | 1694 | `eb0782ae63f283dd490e2f595e21b5ab9905e10abf666af1ca79ea89f08ee000` |
+| /bin/debug | 2 | `4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865` |
+| /bin/debug_server | 30740 | `bbcf763f9f66b52584c2cacb1b2959b8bdf13a85b2701e715723ab151bfd1573` |
+| /bin/disconnectap | 909 | `e2a099bf955d21328f66d00be907e8fdce3f38eebf77a8de21317ed7b6836e7e` |
+| /bin/display_meminfo.sh | 726 | `b652ed87db92ef420c06244b4ab0591b2a11a30395e7751650b27f01608dd42b` |
+| /bin/display_version.sh | 542 | `ba7948a6ae0a88ada17fb46f77cf6f23da2f4a9b0765d3642b4e27a70a305948` |
+| /bin/hold380 | 450 | `eec3bbb4eb729d4f15e2dd2003c3d69882d080099035811f1223ebf4db71ec99` |
+| /bin/hoslam_env | 1497 | `0b90d658b479f112017209a55aed3fa3d9e2c791655542650aa5e723efcc86f3` |
+| /bin/hoslam_gyro_kgtg | 656 | `99886d24dd588ad12f288e9f5a115567fddeb473592509b68581f2648ecb5bd5` |
+| /bin/hoslam_laser_angle | 670 | `49ddf1d42225e9c585767918f79b88916f4efe72191ceaa0b5a2e7c2ef3ffbe0` |
+| /bin/hoslam_tof_offset | 664 | `60b7a21c36403499dbdf32e888ffacaa46bcb24dfe658a278ed07ea4880f1365` |
+| /bin/kill_app.sh | 213 | `b591a5ee95b6f6a60a785c4bf16ccbfaa06e2600cbd47257f636bfd83ae8a8fb` |
+| /bin/laser | 431 | `8bcee53fcdeb6d7d50ec177bcaac56ae4bd586ae02b7710a61b2f0bb635a862e` |
+| /bin/reset380 | 485 | `bbe59d0bcd13087a86048a6b1910b3de58b2ab2a361d6af5faaf140824795b95` |
+| /bin/rtk_hciattach | 95984 | `bc164d6528558371515b7dc1cdeb30268b7f5acc75de2dd5e8d116f49d3b0e75` |
+| /bin/rtwpriv | 12684 | `49d8e7c7b7243cc672652a43c802b6607011e1155210855820d2f89437ed098c` |
+| /bin/scanap | 140 | `076ae34b7d0bf3eb63e8fe34c5c236d8de06fd18cdc3911703d1ca23cbee4fc2` |
+| /bin/sshd.sh | 1383 | `ceb511154a8a864c1f4d0de4387337a68cdd101978ed6214b273242fd0afae61` |
+| /bin/startap | 2116 | `a7ae1315d27ef749bbb9f912111a5792acaf89e69f750a0095337fe65e10f7a0` |
+| /bin/uart_log_set | 1342 | `6ec2f4a4f9ca1004eae42aa7b06d8e542c39111fcf7032660a6d05f54b9940a9` |
+| /bin/upgrade380 | 29172 | `4c1fcc86e9f870afdd643d4854d43f1a5bfcd3182632e1150cb0ecd9397f540e` |
+| /bin/usb_log_set | 4075 | `50893b8bd7d8d195b7163f0810658cb128891b166d8cfff2dfcad0942ca4a197` |
+| /hoslam/demo_rplidar | 4394832 | `b10fc7b48d1bdb990a2c37b82f7d45fa4fd7358f428f42d58ae885aca2970255` |
+| /modules/8189fs.ko | 1573752 | `1b20e5720dba89ae0d29f06c5af8ae39ee5e2205ef72039c5ec4f9149c490ecc` |
+| /modules/spi_slave_irq.ko | 5988 | `c88e3c7bbef4f5108336e4513e41151ae60b7fd7add5749251fcf237588c715a` |
+| /yg/ygclient | 1636024 | `2bc882825a5d8d56286f5f792add41a842593d292ee059317ff2d3fbc8c95d2e` |
+| /modules/4.14.14/modules.dep | 1992 | `16f430507a075bbda72f19ec9644ce3ef3f9e20425621b303d846fdca1c3ae9f` |
+| /modules/4.14.14/kernel/crypto/ecdh_generic.ko | 240536 | `bc0abe682110ffd267e5ed3b18d6d338ebfc01bb64c5423fcba30a370087128c` |
+| /modules/4.14.14/kernel/lib/crc16.ko | 59252 | `510738ee8a1673277a1af2de65aea5b0e92cd0bf6f4f302a5fc844befd225e5b` |
+| /modules/4.14.14/kernel/fs/fat/fat.ko | 67364 | `0d227c98ea3a260d6ecfe4e0f2b2142976189645657d1227114d47a2f70f4382` |
+| /modules/4.14.14/kernel/fs/fat/vfat.ko | 14272 | `a5faecc028a009af998c3a7bd8bd694f9cb4d8aef2acfc72950cc40863556f9e` |
+| /modules/4.14.14/kernel/net/bluetooth/bluetooth.ko | 4892432 | `b8b911872211523e323a046eef4c46acabae667de22de0c00cbc7e697bea9287` |
+| /modules/4.14.14/kernel/drivers/usb/class/cdc-acm.ko | 34588 | `9cab2d162595e13fca003b7de6f716bfffba72b76613d4590e02ca908208efbf` |
+| /modules/4.14.14/kernel/drivers/usb/core/usbcore.ko | 213964 | `3577bd7fce37d9587ca7c1a4457f036a42f7403811d55d96bf27c6c0cc1d53ef` |
+| /modules/4.14.14/kernel/drivers/usb/gadget/libcomposite.ko | 50136 | `60a55036ed4379d7df5f157a91441f388a44561c0e00ef7f19e890f028d79a36` |
+| /modules/4.14.14/kernel/drivers/usb/host/ehci-hcd.ko | 51024 | `c4fb8a207bc28308be45065d0500a41c4cb721499d0624e4f15d9ccd123eae59` |
+| /modules/4.14.14/kernel/drivers/usb/host/ehci-platform.ko | 11612 | `1f29120f618363ea5d1c92ddfe0a2379d00df6152dc8767390414b80193bcdd7` |
+| /modules/4.14.14/kernel/drivers/usb/host/ohci-hcd.ko | 37788 | `8156361bf4e4d1fef654d920df804ab32dacea64dd2c2d84ce34093302aad416` |
+| /modules/4.14.14/kernel/drivers/usb/host/ohci-platform.ko | 11032 | `1df6cd35eb97c3ff217a5efc7d87bc109b930bb3c90b161cf2c5e94c5fecad57` |
+| /modules/4.14.14/kernel/drivers/usb/musb/musb_hdrc.ko | 86620 | `5685c02a4e817e2847b882867fb31ed09b3e58cdde303a04517fd18ea68a836b` |
+| /modules/4.14.14/kernel/drivers/usb/musb/sunxi.ko | 16332 | `85d672ab3840df4ddc5cd43d0d1280597c4501a13bcf49e3c1a2a328d1003ece` |
+| /modules/4.14.14/kernel/drivers/usb/phy/phy-generic.ko | 9824 | `d5d0343a954dd8f088fb9e7b4392c17a4397e99a1d9b288ccbabaaf0f8a58bf9` |
+| /modules/4.14.14/kernel/drivers/usb/storage/usb-storage.ko | 92888 | `bd12e73abd9c45f7caac80ca0ad4c31541372604329d368a754a9718fb07eb12` |
+| /modules/4.14.14/kernel/drivers/usb/gadget/function/u_serial.ko | 14904 | `9b4a21b8868241827d8dc175e63291290e744a4702dd97518d6c2e532c479287` |
+| /modules/4.14.14/kernel/drivers/usb/gadget/function/usb_f_acm.ko | 9948 | `1f28e473f3aae29f6c27ff3e45dd46835f2ec3d0921c8accbfed4661627bfd23` |
+| /modules/4.14.14/kernel/drivers/usb/gadget/function/usb_f_obex.ko | 7572 | `1b1f14da3dab6a4f6e0f399617470740d15078c3c846ba3e74fac57f3194930c` |
+| /modules/4.14.14/kernel/drivers/usb/gadget/function/usb_f_serial.ko | 7116 | `806d32546a40fa02954a07c607f3233d06a3e2f64fe717c86faa541b5200bfdd` |
+| /modules/4.14.14/kernel/drivers/usb/gadget/legacy/g_serial.ko | 9076 | `426076a9f7e088e9d9a4894b2b403b88d74df83955ebe91ef2d4fc75de6887f0` |
+| /modules/4.14.14/kernel/drivers/usb/gadget/udc/udc-core.ko | 21988 | `42612f92d0a66cd81b054d3cd97d6e20b42685fdc674b3f51ad7b2f2ace231e4` |
+
+## 5. Process memory and address contracts
+
+The host ABI is ARM32 little-endian. Hex offsets below are byte offsets. Integers are unsigned 32-bit unless marked otherwise; floats are IEEE-754 binary32. A process virtual address is not a NOR offset, a physical RAM address or an ELF file offset. SysV `long mtype` is outside the payload passed to `msgsnd`. Match `/proc/<pid>/exe` SHA-256 and process identity before using any address. Repeated snapshots and bounds checks are required; never call a native getter merely to inspect a cache.
+
+| App object | Virtual address / size |
+| --- | --- |
+| Status cache | 0x48e24 / 100 bytes |
+| Initialization | 0x49d30 |
+| Volume byte | 0x48f66 |
+| Classified zone pointer | 0x49d5c |
+
+| Navigation object | Address / offset |
+| --- | --- |
+| Singleton pointer slot | 0x444594 |
+| Expected singleton base | 0x45a200 |
+| Expected vtable | 0x43b4f4 |
+| Pose block offset | 0x1120 |
+
+For app hash 4cf07099…, robot_work_state at `0x48eac` is the reviewed state source; the ordinary app cache can contain misleading state 70. Do not apply that override to other app hashes.
+
+Sources: [app profiles](../src/robot/src/zigma_app_profile.h), [navigation profiles](../src/robot/src/zigma_navigation_profile.h), [split configurations](../src/robot/src/zigma_robojet_zones.h). Addresses describe these hashes only; RAM, code entry addresses and structure offsets must remain labelled separately.
+
+### Pose structure and raster conversion
+
+At singleton + pose_offset, read 40 bytes: validity bytes +0/+1 must both be 1; float X/Y/heading at +28/+32/+36. At singleton +`0xe44`, read 28 bytes: float origin +8/+12, u32 dimensions +16/+20, float resolution +24. Compare both snapshots, singleton and vtable. Grid conversion is `x=origin_x+pose_x/resolution`, `y=origin_y-pose_y/resolution`; heading is `atan2(-sin(theta),cos(theta))`. This is a cached pose with no measurement timestamp.
+
+The scan starts at singleton base +4 and contains 360 float32 ranges (1440 bytes). The reader compares two copies, retries up to three times, requires finite values in [0,100], and revalidates the singleton/vtable. Demand-driven samples are spaced by 2000 ms; no scan request is sent to the controller. For validity and sampling behavior, see the exact-hash [LiDAR reader](../src/robot/src/zigma_laser_observer.h); scan snapshots do not prove continuous fresh sensor input.
+
+## 6. Communications and command formats
+
+The host ABI is ARM32 little-endian. Hex offsets below are byte offsets. Integers are unsigned 32-bit unless marked otherwise; floats are IEEE-754 binary32. A process virtual address is not a NOR offset, a physical RAM address or an ELF file offset. SysV `long mtype` is outside the payload passed to `msgsnd`.
+
+The current CLI looks up, rather than creates, navigation queue `ftok("/", 14)`. Basic controls use mtype 1 and **4096 zero-padded payload bytes**: payload +0 is little-endian length 6; +4 is `AA 03 group opcode value checksum`; checksum is `(group + opcode + value) & 255`. The app JSON route uses `ftok("/", 1)`, a command-specific mtype (1 for control, 4 for settings, 9 for supported map management), a NUL-terminated JSON string in a 4096-byte zero-padded payload. Queue numbers are runtime values; project 14 is not a hard-coded queue ID. A successful send establishes dispatch only.
+
+| Operation | Wire contract | Completion / caveat |
+| --- | --- | --- |
+| Clean / resume | group `02`, opcode `22`, value `02` (`AA 03 02 22 02 26`) | CLI sends fan first, start once, waits 500 ms, then repeats fan. |
+| Pause | `AA 03 02 26 00 28` | Confirm state separately; early pause can precede a pending start. |
+| Dock | `AA 03 02 22 03 27` | Charging/arrival requires subsequent evidence. |
+| Fan Quiet / Normal / Strong | group `02`, opcode `24`, value `02` / `00` / `01`; checksum `28` / `26` / `27` | CLI levels 1/2/3 differ from native values. `setfan` does not send clean. |
+| Go to | app JSON `{"ProtocolVersion":"1.0","FanStatus":"0","goto_point":[x,y],"cmd_origin":"app"}` | Coordinate conversion is variant-specific; cached pose cannot establish measured arrival. |
+| Volume | app mtype4 JSON `{"ProtocolVersion":"1.0","Volume":n,"cmd_origin":"app"}`, integer 0–100 | Current CLI checks subsequent volume readback. |
+| Configuration readback | navigation mtype 16; zeroed 4096-byte payload; native reply mtype 17 | Reads native configuration into the app cache; do not consume the firmware's queue. |
+| Zone replacement | Variant-specific contract below | Dispatch, cache readback, persistence and physical exclusion are separate results. |
+| Saved-map import / delete / reset | Variant-specific contracts and historical evidence below | A preview decoder does not establish a writer. |
+| Absolute heading | No verified public adapter (`setheadingblock` exits without dispatch) | Not implemented. |
+| Wake | Experimental timed clean/pause, documented in [wake research](../hack/WAKE.md) | No independent universally verified wake opcode. May initiate cleaning. |
+| Manual directions | [Manual control contract](../src/robot/MANUAL_CONTROL.md) and [implementation](../src/robot/src/zigma_manual.h) | Timing, state and deadman behavior are part of the contract. |
+| Reboot | Local `/root/bin/hold380 && reboot` | Linux shell operation, not an ordinary navigation JSON request. |
+
+These are implementation contracts, not a claim that every firmware or MCU completes every command. The SPI/RPC layer below navigation is distinct from SysV IPC. Where a variant-specific MCU opcode, response or frame has not been decoded, it remains **unknown**; do not substitute another binary's addresses. See [control semantics](../docs/FIRMWARE-CONTROLS.md), [CLI](../src/robot/src/zigmactl.c), [navigation JSON](../src/robot/src/zigma_navigation.h) and [zone encoders](../src/robot/src/zigma_zones.c).
+
+### Other decoded app messages and passive map channel
+
+The reviewed original app interface also uses these JSON fields, always with `ProtocolVersion:"1.0"` and `cmd_origin:"app"`. A native parser in one family does not establish support in another; map import/deletion overrides below take precedence.
+
+| Message | mtype | JSON fields / encoding |
+| --- | --- | --- |
+| Rectangle cleaning | 1 | `WorkStatus:"PlanningRect"`, `planning_rect_x`, `planning_rect_y`; coordinate arrays after this variant's raster-to-control transform |
+| Continue cleaning setting | 1 | `ContinueCleaning`; use the reviewed settings adapter for value validation |
+| Voice volume | 4 | `Volume`: integer 0–100 |
+| Obstacle crossing | 4 | `over_ridge`; use the reviewed settings adapter |
+| Clear current map | 1 | `WorkStatus:"ClearMap"`; exact native clear contract still required |
+| Individual map deletion (original JSON family only) | 9 | `cmd:"del_local_map"`, `DelHismapIds`; not the RoboJet type27 protocol and not an Issue15/X-Style implementation |
+| Map loading (original JSON family only) | 9 | `HisMapId`, `HisFilePath`; archive/import requirements remain variant-specific |
+
+The original passive map channel is System V shared memory `ftok("/",3)`, 204800 bytes, attached read-only and compared across snapshots. The local IPC implementation is [zigma_local_ipc.c](../src/robot/src/zigma_local_ipc.c). Issue15/X-Style use the dedicated native-cache readers described here; stale generic shared memory is not a substitute. Local queue IDs and shared-memory IDs are allocated at runtime.
+
+### Variant-specific geometry messages
+
+Classified polygon records: class word plus four float X/Y pairs (36 bytes). Use the exact app JSON adapter; its cache stores count followed by 36-byte records.
+
+## 7. Maps, coordinates and persistence
+
+Modern saved-map reader (relo 6/7); passive CommVSLAM pose/scan profile implemented. Exact received map versions must be checked per file.
+
+Saved files have `relo` magic, version at +4 and total size at +8; the ordinary modern parser checks the native ID at +20 against `MAP_<id>`. Legacy slots need separate identity handling. Filenames, logical references, active-map frame identifiers and spatial alignment are different concepts.
+
+| Encoding | Header and blocks | Integrity / support |
+| --- | --- | --- |
+| relo v0 / v1 | 24 / 156-byte header; three little-endian length-prefixed blocks: zones, 16-byte metadata, Grid2D protobuf | Checksum at header−4: sum bytes up to file-size−4, excluding checksum field. Preview decoding; relo1 import additionally requires the exact Issue15 restore profile. |
+| relo v2 | 156-byte header; four length-prefixed blocks: zones, 16-byte metadata, Grid2D, relocation | Additive uint32 byte sum over whole file excluding +152..155. |
+| relo v4 | 156-byte header; six length-prefixed blocks: zones, metadata, GRID, three opaque relocation blocks | Same checksum exclusion +152..155. Preview only; relocation payloads are not an implemented restore contract. |
+| relo v6 / v7 | Embedded GRID v2 | Supported GRID decoder; exact native import still depends on executable profile. |
+| GRID v2 | 120-byte header; version +4, size +8, f64 resolution +16, f64 maxima X/Y +24/+32, u32 width/height +40/+44, cells +76, compressed size +80, auxiliary size +84 | LZ4 cell payload starts +120; decoded occupancy is two bytes/cell. Dimensions ≤2048 each and ≤1,000,000 cells. |
+| Vendor Grid2D protobuf | Limits field1: resolution f64 field1, maxima message field2, dimensions message field3; cells field2; empty occupancy marker field4 | Cells contain N uint16 costs (≤32767) then N uint8 auxiliary values. Exactly 2N values, not upstream Cartographer's single matrix. TSDF field5 is rejected. |
+| Split zone block | 12-byte header; wall count +4 and polygon count +8 | Exact size `12 + 16*walls + 32*polygons`; 2 or 4 float coordinate pairs per record, no class. |
+
+The parser bounds every block and validates repeated file reads. Runtime revision is an FNV-derived change identifier, not a SHA-256 evidence hash. Native grids, display cells and navigation/control coordinates must not be interchanged. Full decoder: [map reader](../src/robot/src/zigma_maps.c), [relo formats](../src/robot/src/zigma_map_v2.h), [native import](../src/robot/src/zigma_map_native.h).
+## 8. Boot, hardware and timezone
+
+Wi-Fi executables: `/usr/bin`; library path: `/usr/lib:/lib`. Startup scripts, driver and calibration hashes are in section 4. Use the driver, LiDAR model and calibration belonging to this firmware and device.
+
+Timezone audit must inspect `/etc/profile`, login/startup scripts, `TZ`, `/etc/localtime` and `/root/etc/localtime`, then separately compare UTC, SSH, selected web zone, cron, native processes and log timestamps after an authorized boot. An offline Asia/Shanghai file does not prove the effective process zone. Do not offset UTC to compensate. RoboJet mismatch was recorded; Ciccio/Caccamora checks were consistent. For this exact image, unrecorded runtime checks remain pending.
+
+## 9. Known limitations
+
+Features marked pending in the compatibility table have not been confirmed for this exact device and firmware. Map placement, command completion and persistence after reboot must not be inferred from successful dispatch or a readable cache. Missing addresses and command contracts remain unknown.
+
+## 10. Technical references
+
+- [Firmware catalogue](../installer/computer/known-firmware.json): exact firmware recognition rules.
+- [App memory profiles](../src/robot/src/zigma_app_profile.h) and [navigation memory profiles](../src/robot/src/zigma_navigation_profile.h).
+- [Map formats](../src/robot/src/zigma_map_v2.h), [map reader](../src/robot/src/zigma_maps.c) and [zone protocol](../src/robot/src/zigma_zones.c).
+
+## 11. Additional protocol details
+
+The known address, communication and map contracts are listed in sections 5–7. No additional variant-specific contract is established here.

@@ -112,3 +112,5 @@ The plan is to replace components in stages and test cleaning, mapping, docking,
 ## License
 
 Zigma Free's original software is available under the [MIT License](LICENSE). Third-party components retain their own licences. See the notices for [cJSON](src/robot/vendor/cjson/LICENSE) and [Mbed TLS](src/robot/vendor/mbedtls/LICENSE). New deployment archives also include the [third-party notices](src/robot/vendor/notices/README.md) for musl, the GCC runtime, and the Telegram transport and CA bundle.
+
+See [robot variant dossiers](robot-variants/README.md) for firmware identities, flash layouts, memory contracts and compatibility.

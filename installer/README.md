@@ -3,7 +3,7 @@
 Use the installation wizard to set up Zigma Free on a Zigma Spark-980. The wizard checks the installed firmware before proceeding with the full installation. If it does not recognise the firmware, it may stop after setting up SSH.
 
 The old OKAMI U100 Plus firmware from issue #15 has development support for
-installation, commands, telemetry and map integration; see [current scope and limitations](../docs/ISSUE15-INTEGRATION.md).
+installation, commands, telemetry and map integration; see [current scope and limitations](../robot-variants/okami-u100-plus-issue15.md).
 
 ## Before you start
 
@@ -181,5 +181,5 @@ RoboJet X-Style (Issue 16) is recognized by its exact firmware profile. The init
 RC24 QEMU trial kept robot commands disabled; current source uses the shared
 basic-control policy with legacy spatial restrictions. Successful control execution,
 map editing and physical operation remain unverified. Native binaries and calibration
-are preserved. See [the support notes](../hack/ROBOJET_XSTYLE_ISSUE16_SUPPORT.md)
+are preserved. See [the support notes](../robot-variants/robojet-x-style-issue16.md)
 for the read-only saved-map decoder and native map-reference validation.

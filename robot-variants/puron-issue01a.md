@@ -1,0 +1,220 @@
+# puron — Issue 01a
+
+[All robot variants](README.md) · Documentation snapshot: 2026-11-29 · Firmware identity: `puron`
+
+## 1. Summary and compatibility
+
+Linux 4.14.14 **#23**, **overlay** flash layout, **puron** native protocol family. Puron saved-map and passive LiDAR adapters are implemented in current source/catalogue. Earlier notes saying LiDAR is unsupported are historical. Verify actual data freshness separately.
+
+**State key:** implemented = supported by the current software; verified = observed on this variant; pending = not yet established; not implemented = no supporting functionality. Firmware recognition does not guarantee that every operation completes successfully.
+
+| Capability | Implementation status | Validation / limitation |
+| --- | --- | --- |
+| SSH / Tools / Full | Catalogued | Exact base and complete required component checks must pass. |
+| Basic clean / pause / dock / fan | Implemented | Dispatch enabled; physical completion is not implied by queue success. |
+| Status / battery / settings | Implemented | Exact app cache; cache read time is not measurement time. |
+| Area / cleaning time | Implemented | See the statistics fields and units for this firmware; cache availability does not establish measurement freshness. |
+| Active map | Implemented | Unavailable if the native cache is absent; no saved-map substitution. |
+| Saved-map preview | Implemented | Puron saved-map and passive LiDAR adapters are implemented in current source/catalogue. Earlier notes saying LiDAR is unsupported are historical. Verify actual data freshness separately. |
+| Map restore | Implemented for reviewed formats | Requires native import contract; see the map format and native import requirements. |
+| Native individual map deletion | Implemented adapter | Protected-library deletion is a different operation. |
+| No-go polygons | Implemented | Readback does not prove persistence or physical avoidance. |
+| Separate no-vacuum / no-mop | Implemented | Classified polygon record. |
+| Virtual-wall editing | Pending / see native adapter | Do not infer wall writing from polygon support. |
+| Live LiDAR | Implemented profile | Exact navigation hash required; zero/unavailable data is not a live scan. |
+| Active pose / heading | Implemented cache reader | Cached coordinates do not establish fresh physical localization. |
+| Go-to / rectangle cleaning | Implemented dispatch | Frame, units and actual completion require independent evidence. |
+| Measured arrival confirmation | Pending | Fresh sensor time required; cached match is not arrival. |
+| Manual drive / held directions | Not enabled for this target | No independently enabled manual-drive target established for this case; the current manual adapter is restricted to Caccamora. Basic clean/pause/dock are separate. |
+| Absolute heading command | Not implemented | No verified public adapter. |
+| Cold boot / original hardware | See section 9 | See the outstanding limitations for this variant. |
+
+## 2. Identity and provenance
+
+| Property | Value |
+| --- | --- |
+| Case | puron/issue-01a |
+| Installer base | ciccia-original-kernel23 |
+| Component/native pair | puron |
+| Kernel | Linux 4.14.14 #23 |
+| App SHA-256 | `784fbcda505db72675bf01a82f5b02f6eca8cb313a7916176ed7bbf10d7dd912` |
+| Navigation SHA-256 | `6b7b11091132e75d9787abd59a8ac4f758da3732cccf86dc5702e99bd772a5d8` |
+| Wi-Fi executables | /root/bin |
+| Wi-Fi library search | /root/lib:/lib:/usr/lib |
+| Hardware identity | Model/case name identifies provenance; a shared executable is not proof of identical MCU, LiDAR or calibration. |
+
+The received backup identifies the original firmware sample. It may already contain SSH bootstrap changes. Hashes identify exact bytes; private firmware images and device configuration are not distributed here.
+
+| Firmware sample | Whole-image SHA-256 |
+| --- | --- |
+| Received original | `0f497957413d87d017a25d185df00a7826251e5ad455bf59b7e7a00299d02145` |
+
+## 3. Flash layout and partition hashes
+
+All offsets are from byte zero of the NOR image, with exclusive end addresses. Hashes below cover the **entire partition including padding**, not just the embedded filesystem or kernel.
+
+| MTD | Region | Start | Size (hex / bytes) | End exclusive |
+| --- | --- | --- | --- | --- |
+| 0 | uboot | 0x0 | 0x50000 / 327680 | 0x50000 |
+| 1 | dtb | 0x50000 | 0x10000 / 65536 | 0x60000 |
+| 2 | kernel | 0x60000 | 0x300000 / 3145728 | 0x360000 |
+| 3 | rootfs | 0x360000 | 0x800000 / 8388608 | 0xb60000 |
+| 4 | data | 0xb60000 | 0x4a0000 / 4849664 | 0x1000000 |
+| 5 | firmware | 0x1000000 | 0x1000000 / 16777216 | 0x2000000 |
+
+The data JFFS2 supplies the overlay upper over SquashFS. The separate firmware JFFS2 is mounted at `/root/firmware/arobot`; active `/root` paths may be symlinks/bind mounts into it.
+
+### Original partition inventory
+
+| Region | Start | Size | SHA-256 |
+| --- | --- | --- | --- |
+| uboot | 0x0 | 0x50000 | `168160f18ce0437a18769a1e73a8b1b6b3845aee3dd1a050a4fc0d9aa54d0489` |
+| dtb | 0x50000 | 0x10000 | `0ed7dd1f94706b4202101727c57a4f5a9c966559078c89f7f37ced7115ad3b3b` |
+| kernel | 0x60000 | 0x300000 | `0e912343ba5e0ce27e302c3b98b0755540be6c503838d6bf8cca0633d2300d3c` |
+| rootfs | 0x360000 | 0x800000 | `84f570dfc1bcdf115e7e009025861a5c2b0a72be6d6315b28a1828e50fcc065f` |
+| data | 0xb60000 | 0x4a0000 | `9fbef85195d4d04c1ccd5c74350d6dfbf401c815fa8a9086ba2be48f9ce511de` |
+| firmware | 0x1000000 | 0x1000000 | `74b5204d662d2f203730381c10f51a5a162064193d6d80dc79b81d5a8c9da111` |
+
+## 4. Executables and component hashes
+
+These are the installer’s reviewed expected hashes, with component overrides applied. They are acceptance inputs, not a new measurement of a running robot. Numeric calibration templates and explicit alternatives retain their own scope.
+
+| Runtime path | Expected SHA-256 |
+| --- | --- |
+| /bin/busybox | `101dbf222f6ba88368242e9ce8f83ea90aa3b114772ac3ab70bb0a71c73cbccf` |
+| /dev/mtd1 | `0ed7dd1f94706b4202101727c57a4f5a9c966559078c89f7f37ced7115ad3b3b` |
+| /dev/mtd2 | `0e912343ba5e0ce27e302c3b98b0755540be6c503838d6bf8cca0633d2300d3c` |
+| /dev/mtd3 | `84f570dfc1bcdf115e7e009025861a5c2b0a72be6d6315b28a1828e50fcc065f` |
+| /etc/init.d/S70user | `dcfe47f7fda31f66bcef490719aff2eb9ac635bfd8a954162367e03acedad2d4` |
+| /etc/inittab | `1fa0bd9865c42c44fa045f63abe7b91fe975180c94964ca32f02cb9f0e4a22b4` |
+| /root/app_server/daemon | `6af2edd1f967e049cf2ea096dd4b19118d67072ff110ab43e2d323c2aa396107` |
+| /root/app_server/wifi_app_server_grit | `784fbcda505db72675bf01a82f5b02f6eca8cb313a7916176ed7bbf10d7dd912` |
+| /root/bin/hold380 | `8a5a2538c5b21b6916867b2ea4173d45b2a1d9fafbcc16e1f66eb37f7f536e58` |
+| /root/bin/wpa_supplicant | `45b23ee81401f80def60690441d2afb0c18e8d2c27240452b938e1c1ee45f22c` |
+| /root/etc/init.d/S70yg | `4763d5eb69652f338f6abf29e92da90753893819b339ea3bf48414a864ea800d` |
+| /root/etc/init.d/S99daemon | `8996c8426d0c86b6ac0868a5bc037419bf612914961619fcc83b57788cd38841` |
+| /root/hoslam/demo_rplidar | `6b7b11091132e75d9787abd59a8ac4f758da3732cccf86dc5702e99bd772a5d8` |
+| /root/lib/libnl.so.1 | `9ab8d584e5f3205f24dcaaed049a562183801741f22206650df5d43f3611cb53` |
+| /root/modules/8189fs.ko | `04eb388d14a53145c7b00790519f084d472b1fee87811c8313b6bc418b9fe208` |
+| /root/yg/ygclient | `ce73b4c04b012c7ea57d0e46b8bacd20ab4110596093205fa62cce86b5c77d39` |
+| /usr/sbin/dropbear | `4384269322e256de64f34cbff3d3a9f08735f86e5a4a27daff3997ad3dcbff06` |
+
+### Archived filesystem binary/library inventory
+
+Paths retain the archive namespace (for example `/upper`); these are regular-file hashes from the firmware inventory, distinct from installer expectations. Symlink contents, private settings, maps and credentials are excluded. SquashFS files not present in this writable-tree inventory are not implied to be absent.
+
+| Archived path | Bytes | SHA-256 |
+| --- | --- | --- |
+| /upper/root/app_server/daemon | 17112 | `6af2edd1f967e049cf2ea096dd4b19118d67072ff110ab43e2d323c2aa396107` |
+| /upper/root/app_server/ulog_transfer | 34888 | `33b463ca512484d1278ce783d8fc029e92bb5fc73c458f819ffca368903ff376` |
+| /upper/root/bin/uart_log_set | 1342 | `6ec2f4a4f9ca1004eae42aa7b06d8e542c39111fcf7032660a6d05f54b9940a9` |
+| /upper/root/bin/usb_log_set | 4075 | `50893b8bd7d8d195b7163f0810658cb128891b166d8cfff2dfcad0942ca4a197` |
+
+## 5. Process memory and address contracts
+
+The host ABI is ARM32 little-endian. Hex offsets below are byte offsets. Integers are unsigned 32-bit unless marked otherwise; floats are IEEE-754 binary32. A process virtual address is not a NOR offset, a physical RAM address or an ELF file offset. SysV `long mtype` is outside the payload passed to `msgsnd`. Match `/proc/<pid>/exe` SHA-256 and process identity before using any address. Repeated snapshots and bounds checks are required; never call a native getter merely to inspect a cache.
+
+| App object | Virtual address / size |
+| --- | --- |
+| Status cache | 0x48980 / 96 bytes |
+| Initialization | 0x49870 |
+| Volume byte | 0x48ab6 |
+| Classified zone pointer | 0x4989c |
+
+| Navigation object | Address / offset |
+| --- | --- |
+| Singleton pointer slot | 0x3a5e30 |
+| Expected singleton base | 0x3b6020 |
+| Expected vtable | 0x39d400 |
+| Pose block offset | 0x1120 |
+
+Status is a 96-byte cache; volume is one byte at `0x48ab6`. Init must equal 1 at `0x49870`. Settings/statistics readers compare repeated snapshots.
+
+Sources: [app profiles](../src/robot/src/zigma_app_profile.h), [navigation profiles](../src/robot/src/zigma_navigation_profile.h), [split configurations](../src/robot/src/zigma_robojet_zones.h). Addresses describe these hashes only; RAM, code entry addresses and structure offsets must remain labelled separately.
+
+### Pose structure and raster conversion
+
+At singleton + pose_offset, read 40 bytes: validity bytes +0/+1 must both be 1; float X/Y/heading at +28/+32/+36. At singleton +`0xe44`, read 28 bytes: float origin +8/+12, u32 dimensions +16/+20, float resolution +24. Compare both snapshots, singleton and vtable. Grid conversion is `x=origin_x+pose_x/resolution`, `y=origin_y-pose_y/resolution`; heading is `atan2(-sin(theta),cos(theta))`. This is a cached pose with no measurement timestamp.
+
+The scan starts at singleton base +4 and contains 360 float32 ranges (1440 bytes). The reader compares two copies, retries up to three times, requires finite values in [0,100], and revalidates the singleton/vtable. Demand-driven samples are spaced by 2000 ms; no scan request is sent to the controller. For validity and sampling behavior, see the exact-hash [LiDAR reader](../src/robot/src/zigma_laser_observer.h); scan snapshots do not prove continuous fresh sensor input.
+
+## 6. Communications and command formats
+
+The host ABI is ARM32 little-endian. Hex offsets below are byte offsets. Integers are unsigned 32-bit unless marked otherwise; floats are IEEE-754 binary32. A process virtual address is not a NOR offset, a physical RAM address or an ELF file offset. SysV `long mtype` is outside the payload passed to `msgsnd`.
+
+The current CLI looks up, rather than creates, navigation queue `ftok("/", 14)`. Basic controls use mtype 1 and **4096 zero-padded payload bytes**: payload +0 is little-endian length 6; +4 is `AA 03 group opcode value checksum`; checksum is `(group + opcode + value) & 255`. The app JSON route uses `ftok("/", 1)`, a command-specific mtype (1 for control, 4 for settings, 9 for supported map management), a NUL-terminated JSON string in a 4096-byte zero-padded payload. Queue numbers are runtime values; project 14 is not a hard-coded queue ID. A successful send establishes dispatch only.
+
+| Operation | Wire contract | Completion / caveat |
+| --- | --- | --- |
+| Clean / resume | group `02`, opcode `22`, value `02` (`AA 03 02 22 02 26`) | CLI sends fan first, start once, waits 500 ms, then repeats fan. |
+| Pause | `AA 03 02 26 00 28` | Confirm state separately; early pause can precede a pending start. |
+| Dock | `AA 03 02 22 03 27` | Charging/arrival requires subsequent evidence. |
+| Fan Quiet / Normal / Strong | group `02`, opcode `24`, value `02` / `00` / `01`; checksum `28` / `26` / `27` | CLI levels 1/2/3 differ from native values. `setfan` does not send clean. |
+| Go to | app JSON `{"ProtocolVersion":"1.0","FanStatus":"0","goto_point":[x,y],"cmd_origin":"app"}` | Coordinate conversion is variant-specific; cached pose cannot establish measured arrival. |
+| Volume | app mtype4 JSON `{"ProtocolVersion":"1.0","Volume":n,"cmd_origin":"app"}`, integer 0–100 | Current CLI checks subsequent volume readback. |
+| Configuration readback | navigation mtype 16; zeroed 4096-byte payload; native reply mtype 17 | Reads native configuration into the app cache; do not consume the firmware's queue. |
+| Zone replacement | Variant-specific contract below | Dispatch, cache readback, persistence and physical exclusion are separate results. |
+| Saved-map import / delete / reset | Variant-specific contracts and historical evidence below | A preview decoder does not establish a writer. |
+| Absolute heading | No verified public adapter (`setheadingblock` exits without dispatch) | Not implemented. |
+| Wake | Experimental timed clean/pause, documented in [wake research](../hack/WAKE.md) | No independent universally verified wake opcode. May initiate cleaning. |
+| Manual directions | [Manual control contract](../src/robot/MANUAL_CONTROL.md) and [implementation](../src/robot/src/zigma_manual.h) | Timing, state and deadman behavior are part of the contract. |
+| Reboot | Local `/root/bin/hold380 && reboot` | Linux shell operation, not an ordinary navigation JSON request. |
+
+These are implementation contracts, not a claim that every firmware or MCU completes every command. The SPI/RPC layer below navigation is distinct from SysV IPC. Where a variant-specific MCU opcode, response or frame has not been decoded, it remains **unknown**; do not substitute another binary's addresses. See [control semantics](../docs/FIRMWARE-CONTROLS.md), [CLI](../src/robot/src/zigmactl.c), [navigation JSON](../src/robot/src/zigma_navigation.h) and [zone encoders](../src/robot/src/zigma_zones.c).
+
+### Other decoded app messages and passive map channel
+
+The reviewed original app interface also uses these JSON fields, always with `ProtocolVersion:"1.0"` and `cmd_origin:"app"`. A native parser in one family does not establish support in another; map import/deletion overrides below take precedence.
+
+| Message | mtype | JSON fields / encoding |
+| --- | --- | --- |
+| Rectangle cleaning | 1 | `WorkStatus:"PlanningRect"`, `planning_rect_x`, `planning_rect_y`; coordinate arrays after this variant's raster-to-control transform |
+| Continue cleaning setting | 1 | `ContinueCleaning`; use the reviewed settings adapter for value validation |
+| Voice volume | 4 | `Volume`: integer 0–100 |
+| Obstacle crossing | 4 | `over_ridge`; use the reviewed settings adapter |
+| Clear current map | 1 | `WorkStatus:"ClearMap"`; exact native clear contract still required |
+| Individual map deletion (original JSON family only) | 9 | `cmd:"del_local_map"`, `DelHismapIds`; not the RoboJet type27 protocol and not an Issue15/X-Style implementation |
+| Map loading (original JSON family only) | 9 | `HisMapId`, `HisFilePath`; archive/import requirements remain variant-specific |
+
+The original passive map channel is System V shared memory `ftok("/",3)`, 204800 bytes, attached read-only and compared across snapshots. The local IPC implementation is [zigma_local_ipc.c](../src/robot/src/zigma_local_ipc.c). Issue15/X-Style use the dedicated native-cache readers described here; stale generic shared memory is not a substitute. Local queue IDs and shared-memory IDs are allocated at runtime.
+
+### Variant-specific geometry messages
+
+Bypass the Puron JSON parser, which truncates its legacy cache copy. Navigation mtype6: u32 size `8+36*N`, u32 count, then N records containing u32 class and four float pairs. Class bit1 forbids cleaning, bit0 forbids mopping. Negate Y. Request mtype16 after sending.
+
+## 7. Maps, coordinates and persistence
+
+Puron saved-map and passive LiDAR adapters are implemented in current source/catalogue. Earlier notes saying LiDAR is unsupported are historical. Verify actual data freshness separately.
+
+Saved files have `relo` magic, version at +4 and total size at +8; the ordinary modern parser checks the native ID at +20 against `MAP_<id>`. Legacy slots need separate identity handling. Filenames, logical references, active-map frame identifiers and spatial alignment are different concepts.
+
+| Encoding | Header and blocks | Integrity / support |
+| --- | --- | --- |
+| relo v0 / v1 | 24 / 156-byte header; three little-endian length-prefixed blocks: zones, 16-byte metadata, Grid2D protobuf | Checksum at header−4: sum bytes up to file-size−4, excluding checksum field. Preview decoding; relo1 import additionally requires the exact Issue15 restore profile. |
+| relo v2 | 156-byte header; four length-prefixed blocks: zones, 16-byte metadata, Grid2D, relocation | Additive uint32 byte sum over whole file excluding +152..155. |
+| relo v4 | 156-byte header; six length-prefixed blocks: zones, metadata, GRID, three opaque relocation blocks | Same checksum exclusion +152..155. Preview only; relocation payloads are not an implemented restore contract. |
+| relo v6 / v7 | Embedded GRID v2 | Supported GRID decoder; exact native import still depends on executable profile. |
+| GRID v2 | 120-byte header; version +4, size +8, f64 resolution +16, f64 maxima X/Y +24/+32, u32 width/height +40/+44, cells +76, compressed size +80, auxiliary size +84 | LZ4 cell payload starts +120; decoded occupancy is two bytes/cell. Dimensions ≤2048 each and ≤1,000,000 cells. |
+| Vendor Grid2D protobuf | Limits field1: resolution f64 field1, maxima message field2, dimensions message field3; cells field2; empty occupancy marker field4 | Cells contain N uint16 costs (≤32767) then N uint8 auxiliary values. Exactly 2N values, not upstream Cartographer's single matrix. TSDF field5 is rejected. |
+| Split zone block | 12-byte header; wall count +4 and polygon count +8 | Exact size `12 + 16*walls + 32*polygons`; 2 or 4 float coordinate pairs per record, no class. |
+
+The parser bounds every block and validates repeated file reads. Runtime revision is an FNV-derived change identifier, not a SHA-256 evidence hash. Native grids, display cells and navigation/control coordinates must not be interchanged. Full decoder: [map reader](../src/robot/src/zigma_maps.c), [relo formats](../src/robot/src/zigma_map_v2.h), [native import](../src/robot/src/zigma_map_native.h).
+## 8. Boot, hardware and timezone
+
+Wi-Fi executables: `/root/bin`; library path: `/root/lib:/lib:/usr/lib`. Startup scripts, driver and calibration hashes are in section 4. Use the driver, LiDAR model and calibration belonging to this firmware and device.
+
+Timezone audit must inspect `/etc/profile`, login/startup scripts, `TZ`, `/etc/localtime` and `/root/etc/localtime`, then separately compare UTC, SSH, selected web zone, cron, native processes and log timestamps after an authorized boot. An offline Asia/Shanghai file does not prove the effective process zone. Do not offset UTC to compensate. RoboJet mismatch was recorded; Ciccio/Caccamora checks were consistent. For this exact image, unrecorded runtime checks remain pending.
+
+## 9. Known limitations
+
+Features marked pending in the compatibility table have not been confirmed for this exact device and firmware. Map placement, command completion and persistence after reboot must not be inferred from successful dispatch or a readable cache. Missing addresses and command contracts remain unknown.
+
+## 10. Technical references
+
+- [Firmware catalogue](../installer/computer/known-firmware.json): exact firmware recognition rules.
+- [App memory profiles](../src/robot/src/zigma_app_profile.h) and [navigation memory profiles](../src/robot/src/zigma_navigation_profile.h).
+- [Map formats](../src/robot/src/zigma_map_v2.h), [map reader](../src/robot/src/zigma_maps.c) and [zone protocol](../src/robot/src/zigma_zones.c).
+
+## 11. Additional protocol details
+
+The known address, communication and map contracts are listed in sections 5–7. No additional variant-specific contract is established here.
