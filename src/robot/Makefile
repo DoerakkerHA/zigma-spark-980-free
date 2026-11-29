@@ -216,3 +216,9 @@ test-spatial-feedback:
 	mkdir -p build/tests
 	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DNOR_EMBED tests/test_spatial_feedback.c src/zigma_nor_backup.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-spatial-feedback
 	build/tests/test-spatial-feedback
+
+.PHONY: test-xstyle-active
+test-xstyle-active:
+	mkdir -p build/tests
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) tests/test_xstyle_active.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-xstyle-active
+	build/tests/test-xstyle-active

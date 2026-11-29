@@ -491,14 +491,15 @@ static void issue15_progress_current(cJSON *status,double now){
  if(!isfinite(pid)||pid<2||pid>2147483647||pid!=floor(pid)||!isfinite(birth)||birth<=0||birth!=floor(birth)||birth>9007199254740991.0||!issue15_progress_age(p,now)||!zigma_native_process((int)pid,"/root/hoslam/demo_rplidar")||zigma_start_ticks((int)pid)!=(unsigned long long)birth)cJSON_DeleteItemFromObjectCaseSensitive(status,"native_pose_reports");
 }
 static bool issue15_map_current(cJSON *map){
- if(strcmp(str(map,"source",""),"issue15_navigation_cache"))return !legacy_spatial;
+ if(strcmp(str(map,"source",""),"issue15_navigation_cache")&&strcmp(str(map,"source",""),"xstyle_navigation_cache"))return !legacy_spatial;
  if(!cJSON_IsTrue(get(map,"available")))return true;
  struct timespec now;clock_gettime(CLOCK_MONOTONIC,&now);double age=now.tv_sec*1000.0+now.tv_nsec/1e6-num(map,"snapshot_monotonic_ms",0);
- int pid=(int)num(map,"native_pid",0);
- return age>=0&&age<=15000&&pid>0&&zigma_native_process(pid,"/root/hoslam/demo_rplidar")&&zigma_start_ticks(pid)==(unsigned long long)num(map,"native_start_ticks",0);
+ double pid=num(map,"native_pid",0),birth=num(map,"native_start_ticks",0);
+ if(!isfinite(pid)||pid<2||pid>2147483647||pid!=floor(pid)||!isfinite(birth)||birth<=0||birth!=floor(birth)||birth>9007199254740991.0)return false;
+ return age>=0&&age<=15000&&zigma_native_process((int)pid,"/root/hoslam/demo_rplidar")&&zigma_start_ticks((int)pid)==(unsigned long long)birth;
 }
 static cJSON *demo_map(void) {
- if(map_file){char *s=read_file(map_file,4*1024*1024);if(s){cJSON *o=strict_json(s);free(s);if(o){if(legacy_spatial&&!issue15_map_current(o)){cJSON_Delete(o);o=cJSON_CreateObject();cJSON_AddBoolToObject(o,"available",false);setstr(o,"reason","active_map_unavailable");}if(strcmp(str(o,"source",""),"issue15_navigation_cache"))setstr(o,"source","external_map_file");cJSON *estimate=get(o,"position_estimate");struct timespec estimate_now;clock_gettime(CLOCK_REALTIME,&estimate_now);double age=estimate_now.tv_sec+estimate_now.tv_nsec/1e9-(cJSON_IsNumber(get(estimate,"received_at"))?get(estimate,"received_at")->valuedouble:0);if(age<0||age>6)cJSON_DeleteItemFromObjectCaseSensitive(o,"position_estimate");return o;}}}
+ if(map_file){char *s=read_file(map_file,4*1024*1024);if(s){cJSON *o=strict_json(s);free(s);if(o){if(legacy_spatial&&!issue15_map_current(o)){cJSON_Delete(o);o=cJSON_CreateObject();cJSON_AddBoolToObject(o,"available",false);setstr(o,"reason","active_map_unavailable");}if(strcmp(str(o,"source",""),"issue15_navigation_cache")&&strcmp(str(o,"source",""),"xstyle_navigation_cache"))setstr(o,"source","external_map_file");cJSON *estimate=get(o,"position_estimate");struct timespec estimate_now;clock_gettime(CLOCK_REALTIME,&estimate_now);double age=estimate_now.tv_sec+estimate_now.tv_nsec/1e9-(cJSON_IsNumber(get(estimate,"received_at"))?get(estimate,"received_at")->valuedouble:0);if(age<0||age>6)cJSON_DeleteItemFromObjectCaseSensitive(o,"position_estimate");return o;}}}
  if(strcmp(mode,"demo")){cJSON *o=cJSON_CreateObject();cJSON_AddBoolToObject(o,"available",false);return o;}
  cJSON *o=cJSON_CreateObject(),*cells=cJSON_CreateArray();int w=120,h=90;
  cJSON_AddStringToObject(o,"map_id","demo");int origin[2]={0,0};cJSON_AddItemToObject(o,"map_origin",cJSON_CreateIntArray(origin,2));

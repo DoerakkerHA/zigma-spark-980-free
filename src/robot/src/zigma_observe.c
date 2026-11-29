@@ -99,6 +99,7 @@ static void replace_value(cJSON *o,const char *key,cJSON *value){cJSON_DeleteIte
 #include "zigma_issue15_progress.h"
 #include "zigma_issue15_active.h"
 #include "zigma_xstyle_spatial.h"
+#include "zigma_xstyle_active.h"
 static cJSON *cached_navigation_pose(int fd,const cJSON *geometry,const struct navigation_profile *expected){
  /* Profile-specific singleton and pose block; shared geometry, validated below. */
  uint32_t base=0,again=0,vtable=0,vagain=0;unsigned char a[40],b[40],ma[28],mb[28];
@@ -127,6 +128,7 @@ static void enrich_navigation_pose(cJSON *status){
   snprintf(path,sizeof path,"/proc/%d/mem",nav_pid);int fd=open(path,O_RDONLY|O_CLOEXEC);if(fd<0)return;
   cJSON *reference=!strcmp(profile->name,"okami-issue15-telemetry-only")?issue15_spatial_cache(fd,profile):xstyle_map_reference(fd,profile);close(fd);
   if(!strcmp(profile->name,"okami-issue15-telemetry-only")){replace_value(support,"memory_reads",cJSON_CreateBool(true));cJSON_AddBoolToObject(support,"active_map_reads",true);cJSON_AddBoolToObject(support,"trajectory_pose_reads",true);}
+  if(!strcmp(profile->name,"robojet-x-style-issue16-telemetry-only")){cJSON_AddBoolToObject(support,"active_map_reads",true);cJSON_AddBoolToObject(support,"relocation_pose_reads",true);}
   cJSON_AddBoolToObject(support,"map_reference_reads",true);
   if(reference)replace_value(status,"native_map_reference",reference);
   return;
@@ -405,8 +407,10 @@ int main(int argc,char **argv){
   if(core_active){cJSON *geometry=read_core_geometry(core_dir,core);if(geometry)replace_value(status,"map_geometry",geometry);}
   enrich_navigation_pose(status);
   static bool issue15=false;issue15=issue15||issue15_navigation();
-  cJSON *active_map=issue15?read_issue15_active():NULL;
-  if(active_map&&cJSON_IsTrue(get(active_map,"available"))&&enrich_zones(active_map))replace_value(active_map,"warning",cJSON_CreateString("Native map and zones cache. Measurement time unknown; saved-map alignment remains unverified."));
+  static bool xstyle=false;xstyle=xstyle||xstyle_navigation();
+  cJSON *active_map=xstyle?read_xstyle_active():issue15?read_issue15_active():NULL;
+  if(issue15&&active_map&&cJSON_IsTrue(get(active_map,"available"))&&enrich_zones(active_map))replace_value(active_map,"warning",cJSON_CreateString("Native map and zones cache. Measurement time unknown; saved-map alignment remains unverified."));
+  if(xstyle){cJSON_DeleteItemFromObjectCaseSensitive(status,"navigation_pose");cJSON_DeleteItemFromObjectCaseSensitive(status,"native_pose_reports");}
   if(issue15){cJSON *progress=get(active_map,"native_pose_reports");if(progress)replace_value(status,"native_pose_reports",cJSON_Duplicate(progress,1));else cJSON_DeleteItemFromObjectCaseSensitive(status,"native_pose_reports");cJSON_DeleteItemFromObjectCaseSensitive(status,"navigation_pose");cJSON *pose=get(active_map,"navigation_pose");if(pose)replace_value(status,"navigation_pose",cJSON_Duplicate(pose,1));}
   cJSON_DeleteItemFromObjectCaseSensitive(active_map,"native_pose_reports");
   cJSON_AddNumberToObject(status,"observer_seen_at",time(NULL));
@@ -415,11 +419,11 @@ int main(int argc,char **argv){
   replace_value(status,"observer_start_ticks",cJSON_CreateNumber((double)zigma_start_ticks(getpid())));
   if(!save(argv[1],"status.json",status)){cJSON_Delete(core);cJSON_Delete(status);perror("status write");return 1;}cJSON_Delete(status);
   cJSON *map=NULL;
-  if(issue15)map=active_map;
+  if(issue15||xstyle)map=active_map;
   else if(core_active)map=read_core_map(core_dir,core);
   else map=read_map();
   cJSON_Delete(core);
-  if(!map&&!issue15)map=refresh_published_zones(argv[1]);
+  if(!map&&!issue15&&!xstyle)map=refresh_published_zones(argv[1]);
   if(map){remember_published_map(map);if(!save(argv[1],"map.json",map)){cJSON_Delete(map);perror("map write");return 1;}cJSON_Delete(map);}
  }laser_close();free(last_path_signature);free(published_zone_signature);cJSON_Delete(map_geometry);return 0;
 }

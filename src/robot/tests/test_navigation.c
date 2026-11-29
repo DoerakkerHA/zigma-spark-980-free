@@ -43,6 +43,7 @@ int main(void){
  assert(zigma_control_scale(scaled)==2&&nav_map(scaled,118,98)&&!nav_map(scaled,120,98));
  assert(nav_map(scaled,-80,-100)&&!nav_map(scaled,-81,-100));
  cJSON_SetNumberValue(nv(scaled,"resolution_m"),0.05000000074505806);assert(zigma_control_scale(scaled)==1);
+ cJSON_SetValuestring(nv(scaled,"source"),"xstyle_navigation_cache");cJSON_SetNumberValue(nv(scaled,"resolution_m"),0.1);assert(zigma_control_scale(scaled)==2&&nav_map(scaled,118,98)&&!nav_map(scaled,120,98));
  cJSON_SetNumberValue(nv(scaled,"resolution_m"),0);assert(!nav_map(scaled,0,0));cJSON_Delete(scaled);
  int n;assert(nav_int("-10",-20000,20000,&n)&&n==-10);assert(!nav_int("nan",-20000,20000,&n));assert(!nav_int("1.5",-20000,20000,&n));
  cJSON *s=cJSON_Parse("{\"working_status\":\"Standby\",\"error\":\"NoError\"}");

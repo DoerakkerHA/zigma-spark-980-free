@@ -56,3 +56,65 @@ has not been validated in that guest.
 These two components were deployed as a development override only in X-Style QEMU,
 with a backup and updated hash manifest. Native processes/boot/agent and other
 QEMU sessions were preserved. RC24 archives remain unchanged; no physical tests.
+
+
+## Offline spatial contracts recovered after RC24
+
+Static inspection of the exact native pair identifies the CommVSLAM map cache
+at `0x61e780 + 0x5a4`, initialized through guard `0x61e774`. Getter `0x6ca6c`
+and setter `0x6cbb4` agree on raster vector +24, origin +44/+48, dimensions
++52/+56 and resolution +60 relative to that cache. The getter consumes the
+update flag at object+0x5e8: this flag is not persistent map validity and must
+not be cleared by a passive reader. This layout is implemented by the development reader described below.
+
+The native sender snapshots trajectory/types at `0x629328` and three pose
+words at `0x629340`; typed message4 writer `0x52a08` emits a 16-byte envelope,
+12-byte pose and 12-byte point records. Producer freshness and the meaning of
+all pose words still require tracing. App cleaning-trajectory conversion swaps
+and negates both axes; navigation-route conversion keeps axes and negates Y.
+They must not share an assumed transform to the displayed raster.
+
+A separate relocation pose getter at `0x9b28c` reads object `0x61b770`, requires
+byte +0x56a and returns X/Y (+0x56c/+0x570) and wrapped heading (+0x574 plus
+correction +0x580). The calculation path writes that gate and logs those fields.
+The separate `m_valid_info` byte is +0x569. This does not establish alignment to
+MAP_20 or measurement freshness; no direct getter call site was identified.
+
+The app parses existing `goto_point` JSON as two numeric integer fields,
+converts them to floats, negates Y and constructs group2/opcode0x20. Native
+parsers also exist for planning rectangles, forbidden zones, room selection,
+split/merge and room policies. Native parser support does not establish the
+UI coordinate contract, readback correctness or physical arrival.
+
+These findings were checked against the exact binary hashes and 23 static
+hash/instruction/constant assertions. No native binaries or private maps are
+included here. No runtime changes, installation or physical tests were performed.
+Next work is the passive adapter, frame/geometry integration and subsequent
+hardware validation. MCU response emulation is not a prerequisite.
+
+
+## Development integration: observer V1.33 / agent V1.54
+
+The exact-hash passive reader now publishes the active raster and cleaning
+trajectory. It validates repeated snapshots, vectors, dimensions and finite
+metadata, preserves fractional origins in native tenths, and does not consume
+update flags. A missing native map remains unavailable; no saved-map fallback.
+The agent preserves this source and checks snapshot age and native identity.
+
+Trajectory alignment is limited to the demonstrated 5-cm raster: the native
+app uses 20 cells/metre. Other raster resolutions omit the aligned trajectory.
+No active-map position marker or heading is inferred from the untraced publisher
+word. Relocation pose is separately exposed under
+`native_map_reference.relocation`, with validity flags, unknown measurement time
+and `native_relocation` frame; saved/active map alignment remains unproven.
+
+CLI V1.40 and zones V1.11 share X-Style resolution-to-control-grid scaling.
+The native rectangle receiver loads 0.05 at `0x70a04` from `0x70cd8`.
+Basic controls remain available under the existing shared policy. Successful
+arrival, correct physical zone placement and zone readback are not established.
+
+Offline sparse-memory, invalid-input, API expiry/identity, navigation and Issue15
+regressions pass; the new reader passes AddressSanitizer/UBSan. Four ARM components
+compile. No robot/QEMU deployment, new installer RC or physical validation has
+been performed. Remaining development includes tracing the map-pose producer,
+zone readback integration and the opaque relo4 restoration payloads.
