@@ -46,18 +46,21 @@ static bool read_named_map(int dir,const char *name,uint32_t id,struct map *m){
  if(u32(b+4)<=1){if(!legacy_preview_only||!map_legacy(m))goto fail;goto decoded;}
  if(u32(b+20)!=id)goto fail;
  if(u32(b+4)==2){if(!map_v2(m))goto fail;goto decoded;}
- if(u32(b+4)!=6&&u32(b+4)!=7)goto fail;
- bool found=false;for(size_t i=24;!found&&i+GRID_HEADER<=m->size;i++)if(!memcmp(b+i,"GRID",4)){m->grid=i;found=true;break;}if(!found)goto fail;
+ bool v4=u32(b+4)==4;
+ if(v4){if(!legacy_preview_only||!map_v4_preview(m))goto fail;}
+ else if(u32(b+4)!=6&&u32(b+4)!=7)goto fail;
+ bool found=v4;for(size_t i=24;!found&&i+GRID_HEADER<=m->size;i++)if(!memcmp(b+i,"GRID",4)){m->grid=i;found=true;break;}if(!found)goto fail;
  unsigned char *g=b+m->grid;m->w=u32(g+40);m->h=u32(g+44);m->packed=u32(g+80);uint32_t aux=u32(g+84);
  if(u32(g+4)!=2||!m->w||!m->h||m->w>2048||m->h>2048||(uint64_t)m->w*m->h>1000000||u32(g+76)!=m->w*m->h||!m->packed||(uint64_t)GRID_HEADER+m->packed+aux!=u32(g+8)||(uint64_t)m->grid+GRID_HEADER+m->packed+aux>m->size)goto fail;
  m->resolution=f64(g+16);if(!isfinite(m->resolution)||m->resolution<=0||m->resolution>1)goto fail;
  m->max_x=f64(g+24);m->max_y=f64(g+32);
+ if(v4&&(!isfinite(m->max_x)||!isfinite(m->max_y)||fabs(m->max_x)>1000000||fabs(m->max_y)>1000000))goto fail;
 decoded:
  m->id=id;m->stamp=u32(b+12);uint64_t hash=UINT64_C(14695981039346656037);for(size_t i=0;i<m->size;i++){hash^=b[i];hash*=UINT64_C(1099511628211);}snprintf(m->revision,sizeof(m->revision),"%016"PRIx64,hash);return true;
 fail:free(m->data);memset(m,0,sizeof(*m));return false;
 }
 static bool read_map(int dir,uint32_t id,struct map *m){char name[32];snprintf(name,sizeof(name),"MAP_%"PRIu32,id);return read_named_map(dir,name,id,m);}
-static cJSON *metadata(const struct map *m){cJSON *o=cJSON_CreateObject();char id[16];snprintf(id,sizeof(id),"%"PRIu32,m->id);cJSON_AddStringToObject(o,"id",id);cJSON_AddStringToObject(o,"revision",m->revision);if(u32(m->data+4)<=1){cJSON_AddBoolToObject(o,"read_only",true);cJSON_AddStringToObject(o,"identity_source","filename_slot");cJSON_AddNumberToObject(o,"format_version",u32(m->data+4));}if(u32(m->data+4)==1){char logical[16];snprintf(logical,sizeof logical,"%u",u32(m->data+20));cJSON_AddStringToObject(o,"native_reference_id",logical);}
+static cJSON *metadata(const struct map *m){cJSON *o=cJSON_CreateObject();char id[16];snprintf(id,sizeof(id),"%"PRIu32,m->id);cJSON_AddStringToObject(o,"id",id);cJSON_AddStringToObject(o,"revision",m->revision);if(u32(m->data+4)<=1||u32(m->data+4)==4){cJSON_AddBoolToObject(o,"read_only",true);cJSON_AddStringToObject(o,"identity_source",u32(m->data+4)==4?"filename_and_header":"filename_slot");cJSON_AddNumberToObject(o,"format_version",u32(m->data+4));}if(u32(m->data+4)==1){char logical[16];snprintf(logical,sizeof logical,"%u",u32(m->data+20));cJSON_AddStringToObject(o,"native_reference_id",logical);}
  cJSON_AddNumberToObject(o,"saved_at",m->stamp);cJSON_AddNumberToObject(o,"bytes",m->size);cJSON_AddNumberToObject(o,"width",m->w);cJSON_AddNumberToObject(o,"height",m->h);cJSON_AddNumberToObject(o,"resolution_m",m->resolution);return o;}
 static bool lz4(const unsigned char *src,size_t len,unsigned char *out,size_t cap){
  size_t i=0,n=0;while(i<len){unsigned token=src[i++];size_t lit=token>>4;

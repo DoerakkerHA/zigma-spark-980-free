@@ -19,7 +19,9 @@ static const struct zigma_app_profile zigma_app_profiles[]={
  {"robojet-issue08","8e323cfe110e4aa78d680b34c6c26a4276ada7869d58f49de64c0440fa551f6c",0x4395c,0x43e08,0x43a7e,0x43e28,92},
  /* Issue15 get_system_info 0x15fe8 / recv_packet 0x161c2: 88-byte cache.
   * Initialization at 0x3c57c+0x244; volume getter 0x181fc. No zone contract. */
- {"okami-issue15","2431bc88d36cd71cb673be997706b5ca9cc0ed1ebd7b49b0d8e4546a93903034",0x3c7c4,0x3c7c0,0x3c8de,0,88}
+ {"okami-issue15","2431bc88d36cd71cb673be997706b5ca9cc0ed1ebd7b49b0d8e4546a93903034",0x3c7c4,0x3c7c0,0x3c8de,0,88},
+ /* X-Style get_system_info 0x17644 / recv_packet 0x177a2: independent 92-byte cache. */
+ {"robojet-x-style-issue16","c825795178830ba5097d40c26d9ca0cea37b4b5f3a4b11b582fbb6b4058bb1b6",0x45964,0x45e24,0x45a8a,0,92}
 };
 static inline const struct zigma_app_profile *zigma_app_profile_hash(const char *hash){
  for(size_t i=0;i<sizeof(zigma_app_profiles)/sizeof(*zigma_app_profiles);i++)if(!strcmp(hash,zigma_app_profiles[i].sha256))return &zigma_app_profiles[i];

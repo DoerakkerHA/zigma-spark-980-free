@@ -193,6 +193,12 @@ test-telemetry-only:
 	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DNOR_EMBED tests/test_telemetry_only.c src/zigma_nor_backup.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-telemetry-only
 	build/tests/test-telemetry-only
 
+.PHONY: test-xstyle-issue16
+test-xstyle-issue16:
+	mkdir -p build/tests
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) tests/test_xstyle_issue16.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-xstyle-issue16
+	build/tests/test-xstyle-issue16
+
 .PHONY: test-issue15-active
 test-issue15-active:
 	mkdir -p build/tests

@@ -98,6 +98,7 @@ static void replace_value(cJSON *o,const char *key,cJSON *value){cJSON_DeleteIte
 #include "zigma_issue15_spatial.h"
 #include "zigma_issue15_progress.h"
 #include "zigma_issue15_active.h"
+#include "zigma_xstyle_spatial.h"
 static cJSON *cached_navigation_pose(int fd,const cJSON *geometry,const struct navigation_profile *expected){
  /* Profile-specific singleton and pose block; shared geometry, validated below. */
  uint32_t base=0,again=0,vtable=0,vagain=0;unsigned char a[40],b[40],ma[28],mb[28];
@@ -122,9 +123,9 @@ static void enrich_navigation_pose(cJSON *status){
  if(!zigma_native_process(nav_pid,"/root/hoslam/demo_rplidar"))return;
  const struct navigation_profile *profile=navigation_profile_process(nav_pid);
  cJSON *support=cJSON_CreateObject();cJSON_AddStringToObject(support,"profile",profile?profile->name:"unknown");cJSON_AddBoolToObject(support,"memory_reads",profile&&profile->slot);replace_value(status,"navigation_support",support);
- if(profile&&(!strcmp(profile->name,"okami-issue15-telemetry-only"))){
+ if(profile&&(!strcmp(profile->name,"okami-issue15-telemetry-only")||!strcmp(profile->name,"robojet-x-style-issue16-telemetry-only"))){
   snprintf(path,sizeof path,"/proc/%d/mem",nav_pid);int fd=open(path,O_RDONLY|O_CLOEXEC);if(fd<0)return;
-  cJSON *reference=issue15_spatial_cache(fd,profile);close(fd);
+  cJSON *reference=!strcmp(profile->name,"okami-issue15-telemetry-only")?issue15_spatial_cache(fd,profile):xstyle_map_reference(fd,profile);close(fd);
   if(!strcmp(profile->name,"okami-issue15-telemetry-only")){replace_value(support,"memory_reads",cJSON_CreateBool(true));cJSON_AddBoolToObject(support,"active_map_reads",true);cJSON_AddBoolToObject(support,"trajectory_pose_reads",true);}
   cJSON_AddBoolToObject(support,"map_reference_reads",true);
   if(reference)replace_value(status,"native_map_reference",reference);
@@ -192,7 +193,7 @@ static bool cached_status_profile(cJSON *status,int fd,const struct zigma_app_pr
  if(!strcmp(profile->name,"okami-issue15")){
   /* Native ygclient: CleanTime * 60 -> clean_time_s; CleanArea -> clean_area_m2. */
   replace_value(status,"statistics_units_source",cJSON_CreateString("issue15_native_history_contract"));
- }else if(legacy88){
+ }else if(legacy88||!strcmp(profile->name,"robojet-x-style-issue16")){
   /* Retain native counters without asserting unverified physical units. */
   replace_value(status,"clean_area_m2",cJSON_CreateNull());replace_value(status,"clean_time_s",cJSON_CreateNull());
   replace_value(status,"statistics_units_source",cJSON_CreateString("unverified"));

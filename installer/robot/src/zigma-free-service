@@ -107,14 +107,19 @@ case "${1:-}" in
    test "$app_sha:$nav_sha" = 2431bc88d36cd71cb673be997706b5ca9cc0ed1ebd7b49b0d8e4546a93903034:7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7 || exit 1
    legacy_spatial=true
   fi
+  # X-Style: require its exact pair and select the legacy spatial decoder.
+  if test "$app_sha" = c825795178830ba5097d40c26d9ca0cea37b4b5f3a4b11b582fbb6b4058bb1b6 || test "$nav_sha" = dc9fb51d8858cdd83856faf0ab889edb588c0ded3a39f6b70b27aafbe4fcfade;then
+   test "$app_sha:$nav_sha" = c825795178830ba5097d40c26d9ca0cea37b4b5f3a4b11b582fbb6b4058bb1b6:dc9fb51d8858cdd83856faf0ab889edb588c0ded3a39f6b70b27aafbe4fcfade || exit 1
+   legacy_spatial=true
+  fi
   # Recognize reviewed app-server builds; protocol and memory compatibility are separate.
   case "$(sha256sum /proc/$app_pid/exe | cut -d ' ' -f 1)" in
-   4cf0709919f0e894a5d3ed1c60ca9d6bf11d7c47120077e23f6c13902c5d9a9a|784fbcda505db72675bf01a82f5b02f6eca8cb313a7916176ed7bbf10d7dd912|8084000b686d071f8f0590448087ff88d71deee3e55e772c86d41f27d704516c|8e323cfe110e4aa78d680b34c6c26a4276ada7869d58f49de64c0440fa551f6c|2431bc88d36cd71cb673be997706b5ca9cc0ed1ebd7b49b0d8e4546a93903034) :;;
+   4cf0709919f0e894a5d3ed1c60ca9d6bf11d7c47120077e23f6c13902c5d9a9a|784fbcda505db72675bf01a82f5b02f6eca8cb313a7916176ed7bbf10d7dd912|8084000b686d071f8f0590448087ff88d71deee3e55e772c86d41f27d704516c|8e323cfe110e4aa78d680b34c6c26a4276ada7869d58f49de64c0440fa551f6c|2431bc88d36cd71cb673be997706b5ca9cc0ed1ebd7b49b0d8e4546a93903034|c825795178830ba5097d40c26d9ca0cea37b4b5f3a4b11b582fbb6b4058bb1b6) :;;
    *) exit 1;;
   esac
   # Recognize reviewed navigation builds; memory layout checks remain in the observer.
   case "$(sha256sum /proc/$nav_pid/exe | cut -d ' ' -f 1)" in
-   b10fc7b48d1bdb990a2c37b82f7d45fa4fd7358f428f42d58ae885aca2970255|6b7b11091132e75d9787abd59a8ac4f758da3732cccf86dc5702e99bd772a5d8|1b2751efd2a4d5afc208fce099401d90c581f0cec41cfe440e9a39d519ece664|f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c|7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7) :;;
+   b10fc7b48d1bdb990a2c37b82f7d45fa4fd7358f428f42d58ae885aca2970255|6b7b11091132e75d9787abd59a8ac4f758da3732cccf86dc5702e99bd772a5d8|1b2751efd2a4d5afc208fce099401d90c581f0cec41cfe440e9a39d519ece664|f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c|7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7|dc9fb51d8858cdd83856faf0ab889edb588c0ded3a39f6b70b27aafbe4fcfade) :;;
    *) exit 1;;
   esac
   native_ids

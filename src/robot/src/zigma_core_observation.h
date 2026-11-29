@@ -32,7 +32,7 @@ static bool core_merge_status(cJSON *status,const cJSON *report,const cJSON *hea
  cJSON *native=cJSON_GetObjectItemCaseSensitive(status,"telemetry_source");
  bool cache=cJSON_IsString(native)&&!strcmp(native->valuestring,"app_server_cache");
  cJSON *profile=cJSON_GetObjectItemCaseSensitive(status,"app_server_profile");
- bool raw_units=cJSON_IsString(profile)&&(!strcmp(profile->valuestring,"okami-issue15"));
+ bool raw_units=cJSON_IsString(profile)&&(!strcmp(profile->valuestring,"okami-issue15")||!strcmp(profile->valuestring,"robojet-x-style-issue16"));
  bool conflict=false;
  for(unsigned i=0;fields[i]&&i<5;i++){
   const char *key=raw_units&&i>=3?(i==3?"vendor_clean_area_raw":"vendor_clean_time_raw"):fields[i];

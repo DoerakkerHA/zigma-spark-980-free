@@ -176,3 +176,10 @@ hash rather than the device name or cosmetic brand. A previously saved choice
 is preserved. The two switches can be changed independently in Settings →
 Experimental features; explicit `zigmactl wake` remains available when automatic
 wakeup is disabled. Upgrades do not overwrite this user configuration.
+
+RoboJet X-Style (Issue 16) is recognized by its exact firmware profile. The initial
+RC24 QEMU trial kept robot commands disabled; current source uses the shared
+basic-control policy with legacy spatial restrictions. Successful control execution,
+map editing and physical operation remain unverified. Native binaries and calibration
+are preserved. See [the support notes](../hack/ROBOJET_XSTYLE_ISSUE16_SUPPORT.md)
+for the read-only saved-map decoder and native map-reference validation.

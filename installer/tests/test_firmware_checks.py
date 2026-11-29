@@ -45,6 +45,19 @@ class FirmwareChecks(unittest.TestCase):
         outcome = next(line for line in result.stdout.splitlines() if line.startswith('RESULT:'))
         return outcome, result.stdout + result.stderr
 
+    def test_xstyle_issue16_strict_components(self):
+        name = "robojet-x-style-issue16-kernel23"
+        component = next(p for p in CATALOG['variants'][OVERLAY]['component_profiles'] if p['name'] == name)
+        result, output = self.run_checks(name=OVERLAY, changed=component['files'])
+        self.assertEqual(result, "RESULT:full:0:/root/bin:/root/lib:/lib:/usr/lib")
+        self.assertIn("Firmware recognized: " + name, output)
+        for path in component['files']:
+            for value in (None, "a"*64):
+                with self.subTest(path=path, value=value):
+                    hashes = dict(component['files']); hashes[path] = value
+                    result, _ = self.run_checks(name=OVERLAY, changed=hashes)
+                    self.assertTrue(result.startswith("RESULT:ssh:1:"))
+
     def test_okami_issue15_strict_base(self):
         name = 'okami-u100-plus-issue15-kernel11'
         result, output = self.run_checks(name=name)

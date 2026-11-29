@@ -102,6 +102,32 @@ static void test_legacy(int dir){
  }
  legacy_preview_only=false;
 }
+static size_t fixture4(unsigned char *b){
+ unsigned char old[325];fixture(old,6);memset(b,0,400);
+ memcpy(b,old,156);put32(b+4,4);put32(b+156,12);put32(b+172,16);
+ put32(b+192,129);memcpy(b+196,old+196,129);
+ size_t p=325;for(unsigned i=0;i<3;i++){put32(b+p,4);put32(b+p+4,i);p+=8;}
+ checksum2(b,p);return p;
+}
+static void test_v4(int dir){
+ unsigned char b[400];size_t n=fixture4(b);struct map m;
+ write_fixture(dir,b,n);legacy_preview_only=false;assert(!read_map(dir,1,&m));
+ legacy_preview_only=true;assert(read_map(dir,1,&m));assert(!m.protobuf&&m.w==2&&m.h==2);
+ cJSON *p=preview(&m);assert(p&&!strcmp(string(p,"pixels"),"000180ff"));
+ assert(cJSON_IsTrue(item(p,"read_only")));assert(!strcmp(string(p,"identity_source"),"filename_and_header"));
+ for(size_t i=0;i<sizeof(map_profiles)/sizeof(*map_profiles);i++)assert(!restore_format_supported(&map_profiles[i],&m));
+ assert(!restore_format_supported(&robojet_map_profile,&m));cJSON_Delete(p);free(m.data);
+ for(size_t len=180;len<n;len++){fixture4(b);checksum2(b,len);write_fixture(dir,b,len);assert(!read_map(dir,1,&m));}
+ const size_t bad[]={156,172,192,325,333,341};
+ for(size_t i=0;i<sizeof bad/sizeof(*bad);i++){fixture4(b);put32(b+bad[i],UINT32_MAX);checksum2(b,n);write_fixture(dir,b,n);assert(!read_map(dir,1,&m));}
+ fixture4(b);put32(b+164,UINT32_MAX);checksum2(b,n);write_fixture(dir,b,n);assert(!read_map(dir,1,&m));
+ fixture4(b);put32(b+20,2);checksum2(b,n);write_fixture(dir,b,n);assert(!read_map(dir,1,&m));
+ fixture4(b);b[n-1]^=1;write_fixture(dir,b,n);assert(!read_map(dir,1,&m));
+ fixture4(b);b[n]=0;checksum2(b,n+1);write_fixture(dir,b,n+1);assert(!read_map(dir,1,&m));
+ fixture4(b);put32(b+196+80,UINT32_MAX);checksum2(b,n);write_fixture(dir,b,n);assert(!read_map(dir,1,&m));
+ fixture4(b);b[316]=0;checksum2(b,n);write_fixture(dir,b,n);assert(read_map(dir,1,&m));assert(!preview(&m));free(m.data);
+ legacy_preview_only=false;
+}
 int main(void){
  char path[]="/tmp/zigma-map-formats-XXXXXX";assert(mkdtemp(path));int dir=open(path,O_RDONLY|O_DIRECTORY);assert(dir>=0);
  unsigned char b[325];struct map m;
@@ -115,6 +141,6 @@ int main(void){
   fixture(b,v);b[316]=0xf0;write_fixture(dir,b,sizeof b);assert(read_map(dir,1,&m));assert(!preview(&m));free(m.data);
  }
  for(unsigned v=5;v<=8;v+=3){fixture(b,v);write_fixture(dir,b,sizeof b);assert(!read_map(dir,1,&m));}
- test_v2(dir);test_legacy(dir);
- unlinkat(dir,"MAP_1",0);close(dir);rmdir(path);puts("Map formats 0/1 legacy and 2/6/7, previews and malformed input: PASS");return 0;
+ test_v2(dir);test_legacy(dir);test_v4(dir);
+ unlinkat(dir,"MAP_1",0);close(dir);rmdir(path);puts("Map formats 0/1/4 preview-only and 2/6/7, previews and malformed input: PASS");return 0;
 }

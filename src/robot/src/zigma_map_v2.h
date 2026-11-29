@@ -91,3 +91,21 @@ static bool map_legacy(struct map *m){
  if(!v2_block(m,&off,&extra)||extra.end-extra.p!=16||!v2_block(m,&off,&grid)||off!=m->size)return false;
  return map_pb_grid(m,grid);
 }
+
+/* X-Style writer 0x9b598: relo4, 156-byte header and six length-prefixed
+ * blocks (zones, metadata, GRID, three relocation payloads). Preview only;
+ * opaque relocation blocks confer no pose, active-map or restore capability. */
+static bool map_v4_preview(struct map *m){
+ if(m->size<156+24)return false;
+ uint32_t sum=0;for(size_t i=0;i<m->size;i++)if(i<152||i>=156)sum+=m->data[i];
+ if(sum!=u32(m->data+152))return false;
+ size_t off=156;struct map_pb zones,extra,grid,tail;
+ if(!v2_block(m,&off,&zones)||zones.end-zones.p<12)return false;
+ uint64_t n=12+(uint64_t)u32(zones.p+4)*16+(uint64_t)u32(zones.p+8)*32;
+ if(n!=(uint64_t)(zones.end-zones.p))return false;
+ if(!v2_block(m,&off,&extra)||extra.end-extra.p!=16||!v2_block(m,&off,&grid)||grid.end-grid.p<120)return false;
+ if(memcmp(grid.p,"GRID",4)||u32(grid.p+8)!=(uint64_t)(grid.end-grid.p))return false;
+ for(unsigned i=0;i<3;i++)if(!v2_block(m,&off,&tail))return false;
+ if(off!=m->size)return false;
+ m->grid=(size_t)(grid.p-m->data);return true;
+}
