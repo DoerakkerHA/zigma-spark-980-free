@@ -148,6 +148,9 @@ verify_firmware_files() {
   esac
   if test "$actual" = "$expected"; then
    echo "Firmware PASS: $path SHA256=$actual"
+  elif test "$path" = /root/etc/init.d/S51hoslam && test -n "${firmware_startup_alternative:-}" &&
+       test "$actual" = "$firmware_startup_alternative"; then
+   echo "Firmware PASS: $path exact reviewed hardware adaptation"
   elif test "$path" = /root/etc/init.d/S51hoslam && test -n "${firmware_calibration_template:-}" &&
        test "$(firmware_calibration_digest "$path")" = "$firmware_calibration_template"; then
    echo "Firmware PASS: $path reviewed template with device-specific calibration preserved"
@@ -223,6 +226,11 @@ case "$layout:${kernel_sha:-}:${rootfs_sha:-}" in"""]
             for component in component_profiles:
                 cf, cn, note = component['files'], component['name'], component['note']
                 calibration = component.get('navigation_calibration_template_sha256', '')
+                startup_alternative = component.get('navigation_startup_alternative_sha256', '')
+                if startup_alternative and (not isinstance(startup_alternative, str)
+                        or not re.fullmatch(r'[a-f0-9]{64}', startup_alternative)
+                        or '/root/etc/init.d/S51hoslam' not in cf):
+                    raise ValueError('Invalid navigation startup alternative')
                 if calibration and (not isinstance(calibration, str) or not re.fullmatch(r'[a-f0-9]{64}', calibration)
                                     or '/root/etc/init.d/S51hoslam' not in cf):
                     raise ValueError('Invalid navigation calibration template')
@@ -247,9 +255,9 @@ case "$layout:${kernel_sha:-}:${rootfs_sha:-}" in"""]
                     raise ValueError('Duplicate component profile selector')
                 occupied.add(cs); component_names.add(cn)
                 lines += [' ' + cs + ')', '  firmware_variant=' + shlex.quote(cn),
-                          '  firmware_strict=1', '  firmware_calibration_template=' + shlex.quote(calibration), "  verify_firmware_files <<'ZIGMA_COMPONENT_FIRMWARE'"]
+                          '  firmware_strict=1', '  firmware_startup_alternative=' + shlex.quote(startup_alternative), '  firmware_calibration_template=' + shlex.quote(calibration), "  verify_firmware_files <<'ZIGMA_COMPONENT_FIRMWARE'"]
                 lines.extend(f'{digest} {path}' for path, digest in cf.items())
-                lines += ['ZIGMA_COMPONENT_FIRMWARE', '  firmware_strict=0', '  firmware_calibration_template=',
+                lines += ['ZIGMA_COMPONENT_FIRMWARE', '  firmware_strict=0', '  firmware_startup_alternative=', '  firmware_calibration_template=',
                           '  echo ' + shlex.quote('Firmware NOTE: ' + note), '  ;;']
             lines += [' *)']
         if base_calibration:

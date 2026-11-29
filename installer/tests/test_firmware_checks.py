@@ -58,6 +58,25 @@ class FirmwareChecks(unittest.TestCase):
                     result, _ = self.run_checks(name=OVERLAY, changed=hashes)
                     self.assertTrue(result.startswith("RESULT:ssh:1:"))
 
+    def test_xstyle_ciccia_strict_components(self):
+        name = 'robojet-x-style-issue16-kernel23'
+        component = next(p for p in CATALOG['variants'][OVERLAY]['component_profiles'] if p['name'] == name)
+        hashes = dict(component['files'])
+        hashes['/root/etc/init.d/S51hoslam'] = component['navigation_startup_alternative_sha256']
+        result, output = self.run_checks(name=OVERLAY, changed=hashes)
+        self.assertEqual(result, 'RESULT:full:0:/root/bin:/root/lib:/lib:/usr/lib')
+        self.assertIn('exact reviewed hardware adaptation', output)
+        for path in hashes:
+            for value in (None, 'a'*64):
+                with self.subTest(path=path, value=value):
+                    bad = dict(hashes); bad[path] = value
+                    result, _ = self.run_checks(name=OVERLAY, changed=bad)
+                    self.assertTrue(result.startswith('RESULT:ssh:1:'))
+        invalid = copy.deepcopy(CATALOG)
+        cp = next(p for p in invalid['variants'][OVERLAY]['component_profiles'] if p['name'] == name)
+        cp['navigation_startup_alternative_sha256'] = 'bad'
+        with self.assertRaises(ValueError): installer.firmware_checks(invalid)
+
     def test_okami_issue15_strict_base(self):
         name = 'okami-u100-plus-issue15-kernel11'
         result, output = self.run_checks(name=name)

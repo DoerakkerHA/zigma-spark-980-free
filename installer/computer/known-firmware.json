@@ -219,8 +219,9 @@
             "/dev/mtd2": "0e912343ba5e0ce27e302c3b98b0755540be6c503838d6bf8cca0633d2300d3c",
             "/dev/mtd3": "84f570dfc1bcdf115e7e009025861a5c2b0a72be6d6315b28a1828e50fcc065f"
           },
-          "note": "RoboJet X-Style Issue16 exact native pair. QEMU telemetry trial only; control, navigation RAM and physical hardware are unverified. Preserve original calibration.",
-          "navigation_calibration_template_sha256": "00302fe847aba66a83fa1c6e622ca309e50b045419a9bfde6bac5abb39208360"
+          "note": "RoboJet X-Style Issue16 exact native pair. QEMU telemetry trial only; control, navigation RAM and physical hardware are unverified. Preserve original calibration. Also accepts the exact reviewed Ciccia Camsense startup hash; no template exception for that adaptation.",
+          "navigation_calibration_template_sha256": "00302fe847aba66a83fa1c6e622ca309e50b045419a9bfde6bac5abb39208360",
+          "navigation_startup_alternative_sha256": "218ad582d45857a9733f9fac9b635b1ee4561f04be7d92037693b378b6a635a8"
         }
       ]
     },

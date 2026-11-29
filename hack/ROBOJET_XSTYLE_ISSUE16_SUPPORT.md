@@ -118,3 +118,19 @@ regressions pass; the new reader passes AddressSanitizer/UBSan. Four ARM compone
 compile. No robot/QEMU deployment, new installer RC or physical validation has
 been performed. Remaining development includes tracing the map-pose producer,
 zone readback integration and the opaque relo4 restoration payloads.
+
+
+## RC25b hardware-trial package
+
+RC25b includes observer V1.33, agent V1.54, CLI V1.40 and zones V1.11 above.
+The Issue16 component profile additionally accepts one exact reviewed S51hoslam
+hash for the private Ciccia Camsense/calibration adaptation. The original
+numeric-calibration template remains unchanged; no alternative hardware model
+is accepted through that template. Native binaries/base/module checks remain
+strict. No vendor image or private configuration is distributed in RC25b.
+
+All 156 installer tests pass, including acceptance of the exact adapted startup
+and rejection of missing/mismatched components; X-Style, navigation and API
+regressions pass. ZIP and tar.gz contain identical files and all manifest hashes
+verify. Package creation is not installer acceptance or navigation validation
+on physical hardware; the owner performs the subsequent installation.
