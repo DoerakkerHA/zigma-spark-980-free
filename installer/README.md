@@ -2,6 +2,9 @@
 
 Use the installation wizard to set up Zigma Free on a Zigma Spark-980. The wizard checks the installed firmware before proceeding with the full installation. If it does not recognise the firmware, it may stop after setting up SSH.
 
+The old OKAMI U100 Plus firmware from issue #15 has development support for
+installation, commands, telemetry and map integration; see [current scope and limitations](../docs/ISSUE15-INTEGRATION.md).
+
 ## Before you start
 
 - The robot needs a 2.4 GHz network and must be able to reach the computer. Allow inbound TCP port 8000 for Python on your home network.

@@ -1,6 +1,7 @@
 /* Validated native import: one trusted raw hoslam_map in a generated tar.gz.
    Never accepts archives, shell fragments or caller-supplied staging paths. */
 static bool restore_checksum(const struct map *m){
+ if(m->size>=156&&u32(m->data+4)==1){uint32_t sum=0;for(size_t i=0;i<m->size-4;i++)if(i<152||i>=156)sum+=m->data[i];return sum==u32(m->data+152);}
  if(m->size<156||(!m->protobuf&&m->grid<156)||
     (m->protobuf&&u32(m->data+4)!=2))return false;
  uint32_t sum=0;for(size_t i=0;i<m->size;i++)if(i<152||i>=156)sum+=m->data[i];
@@ -20,11 +21,13 @@ static bool restore_package(const struct map *m,const char *dest){
  int fd=open(dest,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);bool ok=fd>=0&&write_bytes(fd,gz,off);free(gz);if(fd>=0&&close(fd))ok=false;if(!ok)unlink(dest);return ok;
 }
 static bool restore_format_supported(const struct map_native_profile *p,const struct map *m){
- return p&&p->restore_supported&&(p==&robojet_map_profile?(m->protobuf&&u32(m->data+4)==2):!m->protobuf);
+ if(p==&issue15_map_profile)return m->size>=156&&u32(m->data+4)==1&&u32(m->data+20)>0&&u32(m->data+20)<=INT32_MAX;
+ return p&&p->restore_supported&&(p==&robojet_map_profile?(m->protobuf&&u32(m->data+4)==2):(!m->protobuf&&(u32(m->data+4)==6||u32(m->data+4)==7)));
 }
 static cJSON *restore_context(const char *pid){
  uint32_t id;if(!native_restore_supported(pid)||!native_identity(pid,&id))return NULL;
  cJSON *o=cJSON_CreateObject();char text[16];snprintf(text,sizeof(text),"%u",id);cJSON_AddStringToObject(o,"id",text);cJSON_AddBoolToObject(o,"idle",native_idle(pid));
+ int fd=native_map_fd(pid);const struct map_native_profile *p=fd>=0?map_profile_fd(fd):NULL;if(p)cJSON_AddStringToObject(o,"profile",p->name);if(fd>=0)close(fd);
  struct stat log;if(!stat("/tmp/app_server.log",&log)&&S_ISREG(log.st_mode)){cJSON_AddNumberToObject(o,"log_inode",log.st_ino);cJSON_AddNumberToObject(o,"log_offset",log.st_size);}return o;
 }
 /* The native logger can retain a different TZ from the web process. */
@@ -56,14 +59,33 @@ static int restore_probe(const char *pid,const char *json){
  if(f)fclose(f);
  cJSON_AddBoolToObject(o,"result_seen",result!=-999);if(result!=-999){cJSON_AddBoolToObject(o,"restored",result==0);cJSON_AddNumberToObject(o,"result_code",result);}if(result_at>0)cJSON_AddNumberToObject(o,"result_at",result_at);cJSON_Delete(r);return print_json(o);
 }
+/* Legacy import removes the complete native map catalog, not just one slot.
+ * Back up every valid MAP_<slot>; any unreadable entry aborts before dispatch. */
+static bool restore_backup_all(int lib,cJSON *request,const char **error){
+ int source=open(string(request,"source_dir"),O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
+ DIR *dir=source>=0?fdopendir(source):NULL;if(!dir){if(source>=0)close(source);*error="Robot maps unavailable";return false;}
+ struct dirent *entry;unsigned count=0;
+ while((entry=readdir(dir))){if(strncmp(entry->d_name,"MAP_",4))continue;
+  uint32_t slot;struct map old={0};
+  char canonical[32];bool parsed=map_id(entry->d_name+4,&slot);snprintf(canonical,sizeof canonical,"MAP_%u",parsed?slot:0);
+  if(!parsed||strcmp(canonical,entry->d_name)||++count>MAX_MAPS||!read_map(source,slot,&old)){*error="Existing robot map cannot be backed up";break;}
+  char uid[33],id[16];snprintf(uid,sizeof uid,"%.24s%08x",string(request,"operation_uid"),slot);snprintf(id,sizeof id,"%u",slot);
+  cJSON *backup=cJSON_CreateObject();cJSON_AddStringToObject(backup,"uid",uid);cJSON_AddStringToObject(backup,"id",id);cJSON_AddStringToObject(backup,"revision",old.revision);cJSON_AddStringToObject(backup,"name",*string(request,"backup_name")?string(request,"backup_name"):"Before master restore");cJSON_AddStringToObject(backup,"kind","reset_backup");cJSON_AddStringToObject(backup,"source_dir",string(request,"source_dir"));free(old.data);
+  cJSON *saved=save_copy(lib,backup,error);cJSON_Delete(saved);cJSON_Delete(backup);if(*error)break;
+ }
+ closedir(dir);return !*error;
+}
 static int native_restore_command(const char *pid,const char *json,bool dry){
  cJSON *r=cJSON_Parse(json);const char *error=NULL;uint32_t expected=0,target=0;struct map m={0};int lib=-1,lock=-1;char stage[96]={0},archive[128]={0};bool sent=false,stage_created=false;
  if(!cJSON_IsObject(r)||!uid_valid(string(r,"uid"))||!uid_valid(string(r,"operation_uid"))||!map_id(string(r,"active_id"),&expected)||!cJSON_IsTrue(item(r,"confirm"))||strcmp(string(r,"confirmation_text"),"RESTORE")){error="Invalid restore identity or confirmation";goto done;}
  lib=open(string(r,"library_dir"),O_RDONLY|O_DIRECTORY|O_NOFOLLOW);if(lib<0){error="Master library unavailable";goto done;}
  lock=openat(lib,".lock",O_RDWR|O_CREAT|O_NOFOLLOW,0600);if(lock<0||flock(lock,LOCK_EX|LOCK_NB)){error="Master library busy";goto done;}
  cJSON *meta=manifest(lib,string(r,"uid"));char file[48];lib_path(file,string(r,"uid"),"map");
- bool valid=meta&&!cJSON_IsTrue(item(meta,"deleted"))&&!strcmp(string(meta,"version"),string(r,"version"))&&map_id(string(meta,"id"),&target)&&target>0&&read_named_map(lib,file,target,&m)&&!strcmp(m.revision,string(meta,"revision"));cJSON_Delete(meta);
+ bool valid=meta&&!cJSON_IsTrue(item(meta,"deleted"))&&!strcmp(string(meta,"version"),string(r,"version"))&&map_id(string(meta,"id"),&target)&&read_named_map(lib,file,target,&m)&&!strcmp(m.revision,string(meta,"revision"));cJSON_Delete(meta);
  if(!valid||!restore_checksum(&m)){error="Master changed or failed native integrity verification; refresh copies";goto done;}
+ bool legacy=u32(m.data+4)==1;
+ if(legacy)target=u32(m.data+20);
+ if(!target||target>INT32_MAX){error="Master has no valid native reference ID";goto done;}
  cJSON *decoded=preview(&m);if(!decoded){error="Master cannot be decoded";goto done;}cJSON_Delete(decoded);
  if(!dry){
   if(!native_restore_supported(pid)){error="Native restore is not validated for this firmware";goto done;}
@@ -72,6 +94,7 @@ static int native_restore_command(const char *pid,const char *json,bool dry){
   if(!format_ok){error="Map format is not supported by this native firmware";goto done;}
   uint32_t now;if(!native_identity(pid,&now)||now!=expected||!native_idle(pid)){error="Robot must be idle with unchanged map identity";goto done;}
   struct stat st;const char *reserved[]={"/tmp/tmp.tar","/tmp/tmp.tar.gz","/tmp/hoslam_map"};for(int i=0;i<3;i++)if(lstat(reserved[i],&st)==0||errno!=ENOENT){error="Native import workspace is occupied; no restore sent";goto done;}
+  if(legacy){if(!restore_backup_all(lib,r,&error))goto done;}else{
   int source=open(string(r,"source_dir"),O_RDONLY|O_DIRECTORY|O_NOFOLLOW);if(source<0){error="Robot maps unavailable";goto done;}
   /* Back up both the current map and any saved map sharing the imported ID. */
   uint32_t ids[]={expected,target};for(int i=0;i<2&&!error;i++){
@@ -80,7 +103,7 @@ static int native_restore_command(const char *pid,const char *json,bool dry){
    if(!exists){char name[32];snprintf(name,sizeof(name),"MAP_%u",ids[i]);if(ids[i]==expected||fstatat(source,name,&st,AT_SYMLINK_NOFOLLOW)==0||errno!=ENOENT)error="Existing robot map cannot be backed up";continue;}
    cJSON *backup=cJSON_CreateObject();char id[16];snprintf(id,sizeof(id),"%u",ids[i]);cJSON_AddStringToObject(backup,"id",id);cJSON_AddStringToObject(backup,"revision",old.revision);cJSON_AddStringToObject(backup,"uid",string(r,i==0?"active_backup_uid":"target_backup_uid"));cJSON_AddStringToObject(backup,"name","Before master restore");cJSON_AddStringToObject(backup,"source_dir",string(r,"source_dir"));cJSON_AddStringToObject(backup,"kind","reset_backup");free(old.data);
    cJSON *saved=save_copy(lib,backup,&error);cJSON_Delete(saved);cJSON_Delete(backup);
-  }close(source);if(error)goto done;
+  }close(source);if(error)goto done;}
  }
  struct statvfs space;if(statvfs("/tmp",&space)||(uint64_t)space.f_bavail*space.f_frsize<4*m.size+LIB_RESERVE){error="Not enough temporary space to restore safely";goto done;}
  snprintf(stage,sizeof(stage),"/tmp/zigma-restore-%s",string(r,"operation_uid"));if(mkdir(stage,0700)){error="Restore operation already staged; no automatic retry";goto done;}
@@ -106,7 +129,7 @@ static int native_restore_command(const char *pid,const char *json,bool dry){
  * an unknown vendor workspace or an archive that may still be in flight. */
 static int restore_cleanup(const char *pid,const char *json){
  cJSON *r=cJSON_Parse(json);uint32_t id,current;struct map expected={0},raw={0};int lib=-1,tmp=-1;bool ok=false;char name[48],stage[96],archive[128];struct stat st;
- if(!uid_valid(string(r,"uid"))||!uid_valid(string(r,"operation_uid"))||!map_id(string(r,"id"),&id)||!id||strcmp(string(r,"phase"),"new_map_observed")||!cJSON_IsTrue(item(r,"native_confirmed"))||!native_identity(pid,&current)||current!=id||!native_idle(pid))goto done;
+ if(!uid_valid(string(r,"uid"))||!uid_valid(string(r,"operation_uid"))||!map_id(string(r,"id"),&id)||!id||(strcmp(string(r,"phase"),"new_map_observed")&&strcmp(string(r,"phase"),"native_restored"))||!cJSON_IsTrue(item(r,"native_confirmed"))||!native_identity(pid,&current)||current!=id||!native_idle(pid))goto done;
  snprintf(stage,sizeof stage,"/tmp/zigma-restore-%s",string(r,"operation_uid"));snprintf(archive,sizeof archive,"%s/map.tar.gz",stage);
  const char *reserved[]={archive,"/tmp/tmp.tar","/tmp/tmp.tar.gz"};for(size_t i=0;i<3;i++)if(!lstat(reserved[i],&st)||errno!=ENOENT)goto done;
  lib=open(string(r,"library_dir"),O_RDONLY|O_DIRECTORY|O_NOFOLLOW);tmp=open("/tmp",O_RDONLY|O_DIRECTORY|O_NOFOLLOW);if(lib<0||tmp<0)goto done;

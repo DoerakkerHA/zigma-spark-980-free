@@ -18,6 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "cJSON.h"
+#include "zigma_grid_units.h"
 #include "zigma_timezone.h"
 #include "zigma_app_profile.h"
 
@@ -94,6 +95,9 @@ static bool memory_read(int fd,uint32_t address,void *data,size_t n){return addr
 static void replace_value(cJSON *o,const char *key,cJSON *value){cJSON_DeleteItemFromObjectCaseSensitive(o,key);cJSON_AddItemToObject(o,key,value);}
 #include "zigma_core_observation.h"
 #include "zigma_navigation_profile.h"
+#include "zigma_issue15_spatial.h"
+#include "zigma_issue15_progress.h"
+#include "zigma_issue15_active.h"
 static cJSON *cached_navigation_pose(int fd,const cJSON *geometry,const struct navigation_profile *expected){
  /* Profile-specific singleton and pose block; shared geometry, validated below. */
  uint32_t base=0,again=0,vtable=0,vagain=0;unsigned char a[40],b[40],ma[28],mb[28];
@@ -112,11 +116,20 @@ static cJSON *cached_navigation_pose(int fd,const cJSON *geometry,const struct n
  cJSON_AddStringToObject(o,"kind","navigation_pose_cache");cJSON_AddStringToObject(o,"frame","map_grid");cJSON_AddNumberToObject(o,"cache_read_at",time(NULL));cJSON_AddNullToObject(o,"measured_at");cJSON_AddBoolToObject(o,"live",false);return o;
 }
 static void enrich_navigation_pose(cJSON *status){
+ cJSON_DeleteItemFromObjectCaseSensitive(status,"native_map_reference");
  if(!nav_pid)return;
  char path[128];
  if(!zigma_native_process(nav_pid,"/root/hoslam/demo_rplidar"))return;
  const struct navigation_profile *profile=navigation_profile_process(nav_pid);
  cJSON *support=cJSON_CreateObject();cJSON_AddStringToObject(support,"profile",profile?profile->name:"unknown");cJSON_AddBoolToObject(support,"memory_reads",profile&&profile->slot);replace_value(status,"navigation_support",support);
+ if(profile&&(!strcmp(profile->name,"okami-issue15-telemetry-only"))){
+  snprintf(path,sizeof path,"/proc/%d/mem",nav_pid);int fd=open(path,O_RDONLY|O_CLOEXEC);if(fd<0)return;
+  cJSON *reference=issue15_spatial_cache(fd,profile);close(fd);
+  if(!strcmp(profile->name,"okami-issue15-telemetry-only")){replace_value(support,"memory_reads",cJSON_CreateBool(true));cJSON_AddBoolToObject(support,"active_map_reads",true);cJSON_AddBoolToObject(support,"trajectory_pose_reads",true);}
+  cJSON_AddBoolToObject(support,"map_reference_reads",true);
+  if(reference)replace_value(status,"native_map_reference",reference);
+  return;
+ }
  if(!profile||!profile->slot||!map_geometry)return;
  snprintf(path,sizeof(path),"/proc/%d/mem",nav_pid);int fd=open(path,O_RDONLY|O_CLOEXEC);if(fd<0)return;
  cJSON *pose=cached_navigation_pose(fd,map_geometry,profile);close(fd);if(pose)cJSON_AddItemToObject(status,"navigation_pose",pose);
@@ -153,12 +166,14 @@ static void cached_work_state(cJSON *status,int fd,const struct zigma_app_profil
  if(a!=number(status,"vendor_state_code"))replace_value(status,"observed_at",cJSON_CreateNumber(0));
 }
 static bool cached_status_profile(cJSON *status,int fd,const struct zigma_app_profile *profile){
- if(!profile||(profile->status_size!=100&&profile->status_size!=92))return false;
+ if(!profile||(profile->status_size!=100&&profile->status_size!=92&&profile->status_size!=88))return false;
  size_t size=profile->status_size;
  uint32_t initialized=0,again=0;int32_t a[25]={0},b[25]={0};
  if(!memory_read(fd,profile->initialized,&initialized,4)||initialized!=1||!memory_read(fd,profile->status,a,size)||!memory_read(fd,profile->status,b,size)||memcmp(a,b,size)||!memory_read(fd,profile->initialized,&again,4)||again!=1)return false;
- int state=a[0],battery=a[3],area=a[9],minutes=a[10],error=a[11];
- if(!strcmp(vendor_state(state),"unknown")||battery<0||battery>100||area<0||area>(size==92?65535:100000)||minutes<0||minutes>(size==92?65535:10080)||error<0||error>255)return false;
+ /* Issue15 removes a word before area/time/error; ridge is at +20. */
+ bool legacy88=size==88;
+ int state=a[0],battery=a[3],area=a[legacy88?8:9],minutes=a[legacy88?9:10],error=a[legacy88?10:11];
+ if(!strcmp(vendor_state(state),"unknown")||battery<0||battery>100||area<0||area>(size<=92?65535:100000)||minutes<0||minutes>(size<=92?65535:10080)||error<0||error>255)return false;
  bool matching=number(status,"vendor_state_code")==state&&number(status,"battery_level")==battery&&number(status,"vendor_clean_area_raw")==area&&number(status,"vendor_clean_time_raw")==minutes&&number(status,"vendor_error_code")==error;
  if(!matching)replace_value(status,"observed_at",cJSON_CreateNumber(0));
  replace_value(status,"working_status",cJSON_CreateString(vendor_state(state)));
@@ -168,12 +183,20 @@ static bool cached_status_profile(cJSON *status,int fd,const struct zigma_app_pr
  status_fan(status,a[1],profile==&zigma_app_profiles[0]?a[24]:-1);
  replace_value(status,"clean_area_m2",cJSON_CreateNumber(area));replace_value(status,"clean_time_s",cJSON_CreateNumber((double)minutes*60));
  /* recv_packet report format: con_clean=a[4], obstacles_cross=a[7]. */
- if((a[4]==0||a[4]==1)&&(a[7]==0||a[7]==1)){
-  replace_value(status,"continue_clean",cJSON_CreateBool(a[4]));replace_value(status,"over_ridge",cJSON_CreateBool(a[7]));
+ int ridge=a[legacy88?5:7];
+ if((a[4]==0||a[4]==1)&&(ridge==0||ridge==1)){
+  replace_value(status,"continue_clean",cJSON_CreateBool(a[4]));replace_value(status,"over_ridge",cJSON_CreateBool(ridge));
  }
  unsigned char volume=255,volume_again=254;
  if(memory_read(fd,profile->volume,&volume,1)&&memory_read(fd,profile->volume,&volume_again,1)&&volume==volume_again&&volume<=100)replace_value(status,"volume",cJSON_CreateNumber(volume));
- if(profile->status_size==92){
+ if(!strcmp(profile->name,"okami-issue15")){
+  /* Native ygclient: CleanTime * 60 -> clean_time_s; CleanArea -> clean_area_m2. */
+  replace_value(status,"statistics_units_source",cJSON_CreateString("issue15_native_history_contract"));
+ }else if(legacy88){
+  /* Retain native counters without asserting unverified physical units. */
+  replace_value(status,"clean_area_m2",cJSON_CreateNull());replace_value(status,"clean_time_s",cJSON_CreateNull());
+  replace_value(status,"statistics_units_source",cJSON_CreateString("unverified"));
+ }else if(profile->status_size==92){
   /* Exact app binary forwards +0x24/+0x28 unchanged as CleanArea/CleanTime.
    * Use the existing JSON contract (m2/minutes), provisionally: the physical
    * units are not independently established for this profile. Keep raw values. */
@@ -208,7 +231,7 @@ static void enrich_status(cJSON *status){
  }
 }
 static bool cached_zones_at(cJSON *map,int fd,uint32_t slot){
- uint32_t pointer=0,count=0,again=0;if(!memory_read(fd,slot,&pointer,4)||!pointer||!memory_read(fd,pointer,&count,4)||count>64)return false;
+ uint32_t pointer=0,count=0,again=0;if(!slot||!memory_read(fd,slot,&pointer,4)||!pointer||!memory_read(fd,pointer,&count,4)||count>64)return false;
  size_t size=4+(size_t)count*36;unsigned char a[2308],b[2308];if(!memory_read(fd,pointer,a,size)||!memory_read(fd,pointer,b,size)||memcmp(a,b,size)||memcmp(a,&count,4)||!memory_read(fd,slot,&again,4)||again!=pointer)return false;
  cJSON *origin=get(map,"map_origin"),*zones=cJSON_CreateArray();double ox=cJSON_GetArrayItem(origin,0)->valuedouble,oy=cJSON_GetArrayItem(origin,1)->valuedouble;
  for(uint32_t i=0;i<count;i++){uint32_t type;memcpy(&type,a+4+i*36,4);if(type>3){cJSON_Delete(zones);return false;}cJSON *zone=cJSON_CreateObject(),*points=cJSON_CreateArray();
@@ -221,7 +244,7 @@ static bool enrich_zones(cJSON *map){
  if(!cache_pid){return false;}char file[128];if(!zigma_native_process(cache_pid,"/root/app_server/wifi_app_server_grit"))return false;
  const struct zigma_app_profile *profile=zigma_app_profile_process(cache_pid);if(!profile)return false;
  snprintf(file,sizeof(file),"/proc/%d/mem",cache_pid);int fd=open(file,O_RDONLY|O_CLOEXEC);if(fd<0)return false;
- bool ok=!strcmp(profile->name,"robojet-issue08")?cached_robojet_zones(map,fd):cached_zones_at(map,fd,profile->zones);
+ bool ok=!strcmp(profile->name,"robojet-issue08")?cached_robojet_zones(map,fd):!strcmp(profile->name,"okami-issue15")?cached_issue15_zones(map,fd):cached_zones_at(map,fd,profile->zones);
  close(fd);return ok;
 }
 /* Configuration replies can replace the full map in SHM. Keep raster/path as
@@ -380,16 +403,22 @@ int main(int argc,char **argv){
   }
   if(core_active){cJSON *geometry=read_core_geometry(core_dir,core);if(geometry)replace_value(status,"map_geometry",geometry);}
   enrich_navigation_pose(status);
+  static bool issue15=false;issue15=issue15||issue15_navigation();
+  cJSON *active_map=issue15?read_issue15_active():NULL;
+  if(active_map&&cJSON_IsTrue(get(active_map,"available"))&&enrich_zones(active_map))replace_value(active_map,"warning",cJSON_CreateString("Native map and zones cache. Measurement time unknown; saved-map alignment remains unverified."));
+  if(issue15){cJSON *progress=get(active_map,"native_pose_reports");if(progress)replace_value(status,"native_pose_reports",cJSON_Duplicate(progress,1));else cJSON_DeleteItemFromObjectCaseSensitive(status,"native_pose_reports");cJSON_DeleteItemFromObjectCaseSensitive(status,"navigation_pose");cJSON *pose=get(active_map,"navigation_pose");if(pose)replace_value(status,"navigation_pose",cJSON_Duplicate(pose,1));}
+  cJSON_DeleteItemFromObjectCaseSensitive(active_map,"native_pose_reports");
   cJSON_AddNumberToObject(status,"observer_seen_at",time(NULL));
   replace_value(status,"observer_monotonic_ms",cJSON_CreateNumber((double)core_clock_ms()));
   replace_value(status,"observer_pid",cJSON_CreateNumber(getpid()));
   replace_value(status,"observer_start_ticks",cJSON_CreateNumber((double)zigma_start_ticks(getpid())));
   if(!save(argv[1],"status.json",status)){cJSON_Delete(core);cJSON_Delete(status);perror("status write");return 1;}cJSON_Delete(status);
   cJSON *map=NULL;
-  if(core_active)map=read_core_map(core_dir,core);
+  if(issue15)map=active_map;
+  else if(core_active)map=read_core_map(core_dir,core);
   else map=read_map();
   cJSON_Delete(core);
-  if(!map)map=refresh_published_zones(argv[1]);
+  if(!map&&!issue15)map=refresh_published_zones(argv[1]);
   if(map){remember_published_map(map);if(!save(argv[1],"map.json",map)){cJSON_Delete(map);perror("map write");return 1;}cJSON_Delete(map);}
  }laser_close();free(last_path_signature);free(published_zone_signature);cJSON_Delete(map_geometry);return 0;
 }

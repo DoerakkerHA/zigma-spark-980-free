@@ -181,8 +181,32 @@ test-web-goto:
 	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DNOR_EMBED tests/test_web_goto.c src/zigma_nor_backup.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-web-goto
 	build/tests/test-web-goto
 
+# These tests can also be cross-compiled and run inside the ARM QEMU guest.
+.PHONY: test-okami-issue15 test-telemetry-only
+test-okami-issue15:
+	mkdir -p build/tests
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) tests/test_okami_issue15.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-okami-issue15
+	build/tests/test-okami-issue15
+
+test-telemetry-only:
+	mkdir -p build/tests
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DNOR_EMBED tests/test_telemetry_only.c src/zigma_nor_backup.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-telemetry-only
+	build/tests/test-telemetry-only
+
+.PHONY: test-issue15-active
+test-issue15-active:
+	mkdir -p build/tests
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) tests/test_issue15_active.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-issue15-active
+	build/tests/test-issue15-active
+
 .PHONY: test-core-raw-status
 test-core-raw-status:
 	mkdir -p build/tests
 	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) tests/test_core_raw_status.c src/zigma_local_ipc.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-core-raw-status
 	build/tests/test-core-raw-status
+
+.PHONY: test-spatial-feedback
+test-spatial-feedback:
+	mkdir -p build/tests
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DNOR_EMBED tests/test_spatial_feedback.c src/zigma_nor_backup.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-spatial-feedback
+	build/tests/test-spatial-feedback

@@ -11,6 +11,22 @@ static cJSON *request_dry(const char *request,bool clear){
 }
 static cJSON *deletion(const char *request){return request_dry(request,false);}
 int main(void){
+ uint32_t clear_reference;
+ cJSON *clear_request=cJSON_Parse("{\"confirm\":true,\"confirmation_text\":\"CLEAR ALL\",\"active_id\":\"12\",\"operation_uid\":\"0123456789abcdef0123456789abcdef\"}");
+ assert(issue15_clear_request(clear_request,&clear_reference)&&clear_reference==12);
+ cJSON_ReplaceItemInObject(clear_request,"active_id",cJSON_CreateString("0"));assert(issue15_clear_request(clear_request,&clear_reference)&&clear_reference==0);
+ cJSON_ReplaceItemInObject(clear_request,"confirmation_text",cJSON_CreateString("CLEAR"));assert(!issue15_clear_request(clear_request,&clear_reference));
+ cJSON_ReplaceItemInObject(clear_request,"confirmation_text",cJSON_CreateString("CLEAR ALL"));cJSON_AddStringToObject(clear_request,"backup","false");assert(!issue15_clear_request(clear_request,&clear_reference));cJSON_Delete(clear_request);
+ char inventory_dir[]="/tmp/issue15-inventory-XXXXXX";assert(mkdtemp(inventory_dir));cJSON *inventory=issue15_inventory(inventory_dir);assert(inventory&&cJSON_GetArraySize(inventory)==0);cJSON_Delete(inventory);
+ char badfile[160];snprintf(badfile,sizeof badfile,"%s/MAP_0",inventory_dir);FILE *bad=fopen(badfile,"wb");assert(bad);fputs("truncated",bad);fclose(bad);assert(!issue15_inventory(inventory_dir));unlink(badfile);
+ assert(!symlink("/dev/null",badfile));assert(!issue15_inventory(inventory_dir));unlink(badfile);rmdir(inventory_dir);
+
+ char legacy[]="/tmp/issue15-map-native-XXXXXX";int lf=mkstemp(legacy);assert(lf>=0);unlink(legacy);
+ assert(pwrite(lf,issue15_map_prefix,sizeof issue15_map_prefix,issue15_map_profile.getter)==sizeof issue15_map_prefix);
+ word(lf,issue15_map_profile.initialized,1);unsigned char status[88]={1};assert(pwrite(lf,status,sizeof status,issue15_map_profile.status)==sizeof status);
+ assert(map_profile_fd(lf)==&issue15_map_profile&&map_idle_fd(lf));word(lf,issue15_map_profile.status+40,9);assert(!map_idle_fd(lf));word(lf,issue15_map_profile.status+40,0);
+ const unsigned char code15[]={0xd0,0xf8,0x94,0x02,0xd2,0xf7,0x4c,0xbe};assert(pwrite(lf,code15,8,0x233f30)==8);word(lf,0x718ad8,1);word(lf,0x718ae0+0x294,12);uint32_t logical;
+ assert(issue15_map_identity_fd(lf,&logical)&&logical==12);assert(!map_identity_fd(lf,&logical));word(lf,0x718ad8,0);assert(!issue15_map_identity_fd(lf,&logical));close(lf);
  setenv("TZ","UTC",1);tzset();
  assert(restore_log_time("[2026-11-24 03:22:25 I] result", "CST-8")==1795461745);
  assert(restore_log_time("[2026-11-23 20:22:25 I] result", "CET-1")==1795461745);

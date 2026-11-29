@@ -50,6 +50,58 @@ static void test_v2(int dir){
  /* Exercise parser boundaries without any allocations or native calls. */
  unsigned char bad[]={255,255,255,255,255,255,255,255,255,2};struct map_pb pb={bad,bad+sizeof bad};uint64_t v;assert(!map_varint(&pb,&v));
 }
+static void legacy_sum(unsigned char *b,size_t n,unsigned version){
+ size_t check=version?152:20;put32(b+8,n);put32(b+check,0);uint32_t sum=0;for(size_t i=0;i<n-4;i++)sum+=b[i];put32(b+check,sum);
+}
+static void test_legacy(int dir){
+ unsigned char b[325];struct map m;
+ for(unsigned version=0;version<2;version++){
+  size_t n=fixture2(b,false)-4;put32(b+4,version);
+  if(!version){memmove(b+24,b+156,n-156);n-=132;}
+  else put32(b+20,12); /* This is not the filename slot. */
+  legacy_sum(b,n,version);write_fixture(dir,b,n);
+  legacy_preview_only=false;assert(!read_map(dir,1,&m));
+  legacy_preview_only=true;assert(read_map(dir,1,&m));
+  assert(!restore_format_supported(&robojet_map_profile,&m));
+  cJSON *p=preview(&m);assert(p&&!strcmp(string(p,"pixels"),"000180ff"));
+  assert(!strcmp(string(p,"identity_source"),"filename_slot"));
+  assert(restore_format_supported(&issue15_map_profile,&m)==(version==1));
+  if(version){assert(!strcmp(string(p,"native_reference_id"),"12"));assert(restore_checksum(&m));}else assert(!item(p,"native_reference_id"));
+  cJSON_Delete(p);
+  char libpath[]="/tmp/legacy-library-XXXXXX";assert(mkdtemp(libpath));int lib=open(libpath,O_RDONLY|O_DIRECTORY);assert(lib>=0);
+  char source[64];snprintf(source,sizeof source,"/proc/self/fd/%d",dir);
+  cJSON *request=cJSON_CreateObject();cJSON_AddStringToObject(request,"uid","0123456789abcdef0123456789abcdef");cJSON_AddStringToObject(request,"id","1");cJSON_AddStringToObject(request,"name","Legacy map");cJSON_AddStringToObject(request,"source_dir",source);cJSON_AddStringToObject(request,"revision",m.revision);
+  /* save_copy rejects symlink source directories; use the real fixture path. */
+  char actual[1024]={0};assert(readlink(source,actual,sizeof actual-1)>0);cJSON_ReplaceItemInObjectCaseSensitive(request,"source_dir",cJSON_CreateString(actual));
+  const char *error=NULL;cJSON *saved=save_copy(lib,request,&error);assert(saved&&!error);
+  struct map copied;assert(read_named_map(lib,"0123456789abcdef0123456789abcdef.map",1,&copied));assert(copied.size==m.size&&!memcmp(copied.data,m.data,m.size));assert(!restore_format_supported(&robojet_map_profile,&copied));free(copied.data);
+  if(version){
+   int zero=openat(dir,"MAP_0",O_WRONLY|O_CREAT|O_EXCL,0600);assert(zero>=0&&write(zero,b,n)==(ssize_t)n);close(zero);
+   cJSON_AddStringToObject(request,"operation_uid","fedcba9876543210fedcba9876543210");
+   cJSON *inventory_before=issue15_inventory(actual);assert(inventory_before&&cJSON_GetArraySize(inventory_before)==2);
+   assert(restore_backup_all(lib,request,&error));
+   cJSON *inventory_after=issue15_inventory(actual);assert(inventory_after&&cJSON_Compare(inventory_before,inventory_after,true));cJSON_Delete(inventory_before);cJSON_Delete(inventory_after);
+   for(unsigned slot=0;slot<2;slot++){char uid[33],file[48];snprintf(uid,sizeof uid,"%.24s%08x",string(request,"operation_uid"),slot);cJSON *backup=manifest(lib,uid);assert(backup&&!strcmp(string(backup,"native_reference_id"),"12"));cJSON_Delete(backup);lib_path(file,uid,"map");unlinkat(lib,file,0);lib_path(file,uid,"json");unlinkat(lib,file,0);}
+   /* The library slot 0 must dispatch header reference 12, never slot 0. */
+   cJSON *zero_request=cJSON_Duplicate(request,1);putstr(zero_request,"id","0");putstr(zero_request,"uid","11111111111111111111111111111111");
+   cJSON *zero_copy=save_copy(lib,zero_request,&error);assert(zero_copy&&!error);
+   putstr(zero_request,"library_dir",libpath);putstr(zero_request,"version",string(zero_copy,"version"));putstr(zero_request,"active_id","0");putstr(zero_request,"confirmation_text","RESTORE");putbool(zero_request,"confirm",true);
+   char *dry=cJSON_PrintUnformatted(zero_request);FILE *output=tmpfile();assert(output);fflush(stdout);int out=dup(1);assert(out>=0&&dup2(fileno(output),1)>=0);assert(!native_restore_command("2",dry,true));fflush(stdout);assert(dup2(out,1)>=0);close(out);rewind(output);char result[2048]={0};assert(fread(result,1,sizeof result-1,output)>0);fclose(output);cJSON *wire=cJSON_Parse(result);if(item(wire,"error"))fprintf(stderr,"Restore dry-run: %s\n",result);assert(wire&&!strcmp(string(wire,"HisMapId"),"12")&&cJSON_IsTrue(item(wire,"dry_run")));
+   assert(!unlink(string(wire,"HisFilePath")));char stage[96];snprintf(stage,sizeof stage,"/tmp/zigma-restore-%s",string(zero_request,"operation_uid"));assert(!rmdir(stage));cJSON_Delete(wire);free(dry);cJSON_Delete(zero_copy);cJSON_Delete(zero_request);
+   unlinkat(lib,"11111111111111111111111111111111.map",0);unlinkat(lib,"11111111111111111111111111111111.json",0);
+   unlinkat(dir,"MAP_0",0);
+   assert(symlinkat("MAP_1",dir,"MAP_0")==0);assert(!restore_backup_all(lib,request,&error)&&error);unlinkat(dir,"MAP_0",0);
+   /* Directory iteration can save MAP_1 before rejecting MAP_0. */
+   for(unsigned slot=0;slot<2;slot++){char uid[33],file[48];snprintf(uid,sizeof uid,"%.24s%08x",string(request,"operation_uid"),slot);lib_path(file,uid,"map");unlinkat(lib,file,0);lib_path(file,uid,"json");unlinkat(lib,file,0);}
+  }
+  cJSON_Delete(saved);cJSON_Delete(request);unlinkat(lib,"0123456789abcdef0123456789abcdef.map",0);unlinkat(lib,"0123456789abcdef0123456789abcdef.json",0);unlinkat(lib,".lock",0);close(lib);assert(!rmdir(libpath));free(m.data);
+  /* Repaired checksums must not hide truncation or invalid framing. */
+  for(size_t len=version?168:36;len<n;len++){unsigned char cut[325];memcpy(cut,b,len);legacy_sum(cut,len,version);write_fixture(dir,cut,len);assert(!read_map(dir,1,&m));}
+  b[12]^=1;write_fixture(dir,b,n);assert(!read_map(dir,1,&m));b[12]^=1;
+  put32(b+(version?192:60),UINT32_MAX);legacy_sum(b,n,version);write_fixture(dir,b,n);assert(!read_map(dir,1,&m));
+ }
+ legacy_preview_only=false;
+}
 int main(void){
  char path[]="/tmp/zigma-map-formats-XXXXXX";assert(mkdtemp(path));int dir=open(path,O_RDONLY|O_DIRECTORY);assert(dir>=0);
  unsigned char b[325];struct map m;
@@ -63,6 +115,6 @@ int main(void){
   fixture(b,v);b[316]=0xf0;write_fixture(dir,b,sizeof b);assert(read_map(dir,1,&m));assert(!preview(&m));free(m.data);
  }
  for(unsigned v=5;v<=8;v+=3){fixture(b,v);write_fixture(dir,b,sizeof b);assert(!read_map(dir,1,&m));}
- test_v2(dir);
- unlinkat(dir,"MAP_1",0);close(dir);rmdir(path);puts("Map formats 2/6/7, previews and malformed input: PASS");return 0;
+ test_v2(dir);test_legacy(dir);
+ unlinkat(dir,"MAP_1",0);close(dir);rmdir(path);puts("Map formats 0/1 legacy and 2/6/7, previews and malformed input: PASS");return 0;
 }

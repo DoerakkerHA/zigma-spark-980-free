@@ -12,6 +12,21 @@ static const struct map_native_profile map_profiles[]={
 /* RoboJet has a different app map cache. Read the authoritative selected ID
  * from the exact paired navigation singleton instead of borrowing offsets. */
 static const struct map_native_profile robojet_map_profile={"robojet-issue08",0x1c67c,0,0x43e08,0x4395c,92,true,true};
+static const struct map_native_profile issue15_map_profile={"okami-issue15",0x15fe8,0,0x3c7c0,0x3c7c4,88,true,false};
+static const unsigned char issue15_map_prefix[]={0x18,0xb1,0x58,0x22,0x01,0x49,0xfd,0xf7,0x35,0xbd,0x70,0x47,0xc4,0xc7,0x03,0x00};
+static bool issue15_map_identity_fd(int fd,uint32_t *id){
+ unsigned char guard=0,last=0;uint32_t a=0,b=0;unsigned char code[8];
+ const unsigned char expected[]={0xd0,0xf8,0x94,0x02,0xd2,0xf7,0x4c,0xbe};
+ if(pread(fd,code,8,0x233f30)!=8||memcmp(code,expected,8)||pread(fd,&guard,1,0x718ad8)!=1||guard!=1||pread(fd,&a,4,0x718ae0+0x294)!=4||pread(fd,&b,4,0x718ae0+0x294)!=4||a!=b||a>INT32_MAX||pread(fd,&last,1,0x718ad8)!=1||last!=guard)return false;
+ *id=a;return true;
+}
+static bool issue15_map_identity(uint32_t *id){
+ DIR *d=opendir("/proc");if(!d)return false;struct dirent *e;uint32_t pid=0,n;bool duplicate=false;
+ while((e=readdir(d)))if(map_id(e->d_name,&n)&&n>1&&zigma_native_process(n,"/root/hoslam/demo_rplidar")){if(pid){duplicate=true;break;}pid=n;}
+ closedir(d);
+ char hash[65],path[64];if(!pid||duplicate||!zones_process_hash(pid,"/root/hoslam/demo_rplidar",hash)||strcmp(hash,"7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7"))return false;
+ snprintf(path,sizeof path,"/proc/%u/mem",pid);int fd=open(path,O_RDONLY|O_CLOEXEC);bool ok=fd>=0&&issue15_map_identity_fd(fd,id);if(fd>=0)close(fd);return ok;
+}
 static const unsigned char robojet_import_prefix[]={0xf0,0xb5,0x04,0x46,0xa1,0xb0,0x00,0x28,0x38,0xd0,0x36,0x49};
 static bool robojet_navigation_identity_fd(int fd,uint32_t *id){
  const unsigned char singleton[]={0x41,0xf6,0x34,0x30,0x08,0xb5,0xc0,0xf2,0xa2,0x00,0x03,0x78,0xbf,0xf3,0x5b,0x8f,0xdb,0x07,0x04,0xd5,0x41,0xf6,0x38,0x30,0xc0,0xf2,0xa2,0x00};
@@ -35,6 +50,8 @@ static bool robojet_navigation_identity_process(uint32_t *id,uint32_t *process){
 }
 static bool robojet_navigation_identity(uint32_t *id){return robojet_navigation_identity_process(id,NULL);}
 static const struct map_native_profile *map_profile_fd(int fd){
+ unsigned char issue15_code[sizeof issue15_map_prefix];
+ if(pread(fd,issue15_code,sizeof issue15_code,issue15_map_profile.getter)==sizeof issue15_code&&!memcmp(issue15_code,issue15_map_prefix,sizeof issue15_code))return &issue15_map_profile;
  unsigned char robojet_code[sizeof robojet_import_prefix];
  if(pread(fd,robojet_code,sizeof robojet_code,robojet_map_profile.getter)==sizeof robojet_code&&!memcmp(robojet_code,robojet_import_prefix,sizeof robojet_code))return &robojet_map_profile;
 
@@ -53,14 +70,14 @@ static int native_map_fd(const char *pidtext){
 static bool map_initialized(int fd,const struct map_native_profile *p){unsigned char b[4];return p&&pread(fd,b,4,p->initialized)==4&&u32(b)==1;}
 static bool map_identity_fd(int fd,uint32_t *id){
  const struct map_native_profile *p=map_profile_fd(fd);unsigned char a[4],b[4];
- if(p==&robojet_map_profile)return false;
+ if(p==&robojet_map_profile||p==&issue15_map_profile)return false;
  if(!map_initialized(fd,p)||pread(fd,a,4,p->base+0x48)!=4||pread(fd,b,4,p->base+0x48)!=4||memcmp(a,b,4)||!map_initialized(fd,p)||u32(a)>INT32_MAX)return false;
  *id=u32(a);return true;
 }
 static bool map_idle_fd(int fd){
  const struct map_native_profile *p=map_profile_fd(fd);unsigned char a[100],b[100];
  if(!map_initialized(fd,p)||pread(fd,a,p->status_size,p->status)!=(ssize_t)p->status_size||pread(fd,b,p->status_size,p->status)!=(ssize_t)p->status_size||memcmp(a,b,p->status_size)||!map_initialized(fd,p))return false;
- uint32_t work=u32(a);return (work==1||work==2||work==4||work==30||work==31)&&u32(a+44)==0;
+ uint32_t work=u32(a);return (work==1||work==2||work==4||work==30||work==31)&&u32(a+(p==&issue15_map_profile?40:44))==0;
 }
 /* Navigation owns the current ID. Puron's app cache retains the old ID after
  * ClearMap. Exact 6b7b1109 getter/GOT/initialized singleton fingerprints. */
@@ -79,14 +96,14 @@ static bool puron_navigation_identity(uint32_t *id){
  char path[80];snprintf(path,sizeof path,"/proc/%d/mem",info.msg_lrpid);int fd=open(path,O_RDONLY|O_CLOEXEC);if(fd<0)return false;
  bool ok=puron_navigation_identity_fd(fd,id);close(fd);return ok;
 }
-static bool native_identity(const char *pid,uint32_t *id){int fd=native_map_fd(pid);if(fd<0)return false;const struct map_native_profile *p=map_profile_fd(fd);bool puron=p&&!strcmp(p->name,"puron");bool robojet=p==&robojet_map_profile;bool ok=robojet?map_initialized(fd,p):map_identity_fd(fd,id);close(fd);return ok&&(robojet?robojet_navigation_identity(id):puron?puron_navigation_identity(id):true);}
+static bool native_identity(const char *pid,uint32_t *id){int fd=native_map_fd(pid);if(fd<0)return false;const struct map_native_profile *p=map_profile_fd(fd);bool puron=p&&!strcmp(p->name,"puron");bool issue15=p==&issue15_map_profile;bool robojet=p==&robojet_map_profile;bool ok=(robojet||issue15)?map_initialized(fd,p):map_identity_fd(fd,id);close(fd);return ok&&(issue15?issue15_map_identity(id):robojet?robojet_navigation_identity(id):puron?puron_navigation_identity(id):true);}
 static bool native_active(const char *pid,uint32_t *id){return native_identity(pid,id)&&*id>0;}
 static bool native_idle(const char *pid){int fd=native_map_fd(pid);if(fd<0)return false;bool ok=map_idle_fd(fd);close(fd);return ok;}
-static bool native_restore_supported(const char *pid){int fd=native_map_fd(pid);if(fd<0)return false;const struct map_native_profile *p=map_profile_fd(fd);bool ok=p&&p->restore_supported,robojet=p==&robojet_map_profile;close(fd);uint32_t id;return ok&&(!robojet||robojet_navigation_identity(&id));}
-static bool native_clear_supported(const char *pid){int fd=native_map_fd(pid);if(fd<0)return false;const struct map_native_profile *p=map_profile_fd(fd);bool ok=p&&p->clear_supported,robojet=p==&robojet_map_profile;close(fd);uint32_t id;return ok&&(!robojet||robojet_navigation_identity(&id));}
+static bool native_restore_supported(const char *pid){int fd=native_map_fd(pid);if(fd<0)return false;const struct map_native_profile *p=map_profile_fd(fd);bool ok=p&&p->restore_supported,robojet=p==&robojet_map_profile;close(fd);uint32_t id;return ok&&(p==&issue15_map_profile?issue15_map_identity(&id):!robojet||robojet_navigation_identity(&id));}
+static bool native_clear_supported(const char *pid){int fd=native_map_fd(pid);if(fd<0)return false;const struct map_native_profile *p=map_profile_fd(fd);bool ok=p&&p->clear_supported,robojet=p==&robojet_map_profile;close(fd);uint32_t id;return ok&&(p==&issue15_map_profile?issue15_map_identity(&id):!robojet||robojet_navigation_identity(&id));}
 static int native_active_command(const char *pid){
  uint32_t id;if(!native_identity(pid,&id))return lib_error("Native active-map cache unavailable");
  cJSON *o=cJSON_CreateObject();char text[16];snprintf(text,sizeof text,"%u",id);cJSON_AddStringToObject(o,"id",text);
  cJSON_AddStringToObject(o,"source","native_current_map_identity");cJSON_AddNumberToObject(o,"cache_read_at",time(NULL));
- cJSON_AddBoolToObject(o,"delete_available",native_clear_supported(pid));cJSON_AddBoolToObject(o,"clear_available",id>0&&native_clear_supported(pid));return print_json(o);
+ int fd=native_map_fd(pid);cJSON_AddBoolToObject(o,"clear_all_available",fd>=0&&map_profile_fd(fd)==&issue15_map_profile);if(fd>=0)close(fd);cJSON_AddBoolToObject(o,"delete_available",native_clear_supported(pid));cJSON_AddBoolToObject(o,"clear_available",id>0&&native_clear_supported(pid));return print_json(o);
 }

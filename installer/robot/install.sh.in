@@ -37,7 +37,11 @@ esac
 # The reviewed boot dispatcher is the only version-bound requirement for persistence.
 test -x /usr/sbin/dropbear || fail 'No executable Dropbear; cannot install SSH'
 test "$(sha /etc/init.d/S70user)" = dcfe47f7fda31f66bcef490719aff2eb9ac635bfd8a954162367e03acedad2d4 || fail 'SSH persistence dispatcher is unreviewed; inspect startup before adding a boot service'
-test "$(sha /etc/inittab)" = 1fa0bd9865c42c44fa045f63abe7b91fe975180c94964ca32f02cb9f0e4a22b4 || fail 'SSH boot chain is unreviewed; inspect init before changing startup'
+# Issue15 differs only in serial autologin arguments; rcS dispatch is identical.
+case "$(sha /etc/inittab)" in
+ 1fa0bd9865c42c44fa045f63abe7b91fe975180c94964ca32f02cb9f0e4a22b4|60d49ff4c71e5935df11959e1bd12e172ff5db055b08bbf17848158325350a59) :;;
+ *) fail 'SSH boot chain is unreviewed; inspect init before changing startup';;
+esac
 if test "$(sha /usr/sbin/dropbear)" != 4384269322e256de64f34cbff3d3a9f08735f86e5a4a27daff3997ad3dcbff06; then
  echo 'Unreviewed Dropbear hash; checking executable capabilities instead'
  dropbear_help=$(/usr/sbin/dropbear -h 2>&1 || :)
@@ -63,7 +67,21 @@ done
 if test -e /root/etc/init.d/S98dropbear;then
  grep -qx '# zigma-modular-ssh-v1' /root/etc/init.d/S98dropbear || fail 'Existing SSH startup needs review; preserved'
 elif pidof dropbear >/dev/null 2>&1;then
- fail 'Unmanaged SSH daemon already running; preserved'
+ # Issue15 already ships a native SSH service. Preserve its listener and sessions;
+ # the existing S98 wrapper will leave it running on subsequent boots as well.
+ native_ssh=0
+ if test "$firmware_bad" = 0 && { test "$firmware_variant" = okami-u100-plus-issue15-kernel11 || test "$firmware_variant" = ciccia-okami-issue15-kernel23; };then
+  native_pid=$(cat /var/run/dropbear.pid 2>/dev/null || :)
+  case "$native_pid" in ''|*[!0-9]*) :;; *)
+   if test ! -L /var/run/dropbear.pid && test -f /var/run/dropbear.pid &&
+      test "$(sha /root/etc/init.d/S62dropbear)" = 0fd3c32c7512b7bb5e1728495fd78a451369a445332f10d97c364ae8a165f1ba &&
+      test "$(sha /root/etc/dropbear.conf)" = 1538fc46b756db721fb45ee464b448451337143a95bc90100c3d8864cc33100e &&
+      test "/proc/$native_pid/exe" -ef /usr/sbin/dropbear &&
+      test "$(tr '\000' ' ' < /proc/$native_pid/cmdline)" = '/usr/sbin/dropbear -B -R ';then native_ssh=1;fi
+  ;;esac
+ fi
+ test "$native_ssh" = 1 || fail 'Unmanaged SSH daemon already running; preserved'
+ echo 'Reviewed native SSH listener preserved; no restart or authentication change'
 fi
 store=/root/zigma-free
 mountpoint=/root
@@ -115,7 +133,7 @@ temporary_kib=1024
 if test "$profile" != ssh;then temporary_kib=$((bundle_kib+2*payload_kib+8192));fi
 test "$(free_kib /tmp)" -ge "$temporary_kib" || fail 'Insufficient temporary filesystem space'
 ram_kib=$(awk '/^MemAvailable:/ {available=$2} /^MemFree:/ {free=$2} END {print available ? available : free+0}' /proc/meminfo)
-test "$ram_kib" -ge "$temporary_kib" || fail 'Insufficient available RAM with 8 MiB reserve' 
+test "$ram_kib" -ge "$temporary_kib" || fail 'Insufficient available RAM with 8 MiB reserve'
 echo "Plan: profile=$profile layout=$layout store=$store already=$already; vendor binaries preserved"
 test "$action" != --check || exit 0
 mkdir -p /root/.zigma-install

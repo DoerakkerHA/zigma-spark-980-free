@@ -8,7 +8,10 @@ static const struct navigation_profile navigation_profiles[]={
  {"puron","6b7b11091132e75d9787abd59a8ac4f758da3732cccf86dc5702e99bd772a5d8",0x3a5e30,0x3b6020,0x39d400,0x1120},
  {"zigma-issue04","1b2751efd2a4d5afc208fce099401d90c581f0cec41cfe440e9a39d519ece664",0x4687a4,0x47e440,0x45f544,0x112c},
  /* Recognized map-only build: no validated passive RAM contract. */
- {"robojet-issue08-map-only","f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c",0,0,0,0}
+ {"robojet-issue08-map-only","f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c",0,0,0,0},
+ /* Recognized only: passive pose/laser RAM contract is not established.
+  * Saved-map previews use the independent read-only file decoder. */
+ {"okami-issue15-telemetry-only","7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7",0,0,0,0}
 };
 static inline const struct navigation_profile *navigation_profile_hash(const char *hash){
  for(size_t i=0;i<sizeof(navigation_profiles)/sizeof(*navigation_profiles);i++)if(!strcmp(hash,navigation_profiles[i].sha256))return &navigation_profiles[i];

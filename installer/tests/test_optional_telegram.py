@@ -15,7 +15,7 @@ class OptionalTelegram(unittest.TestCase):
                     curl.unlink(missing_ok=True);ca.unlink(missing_ok=True)
                     if executable:curl.write_text('#!/bin/sh\nexit 0\n');curl.chmod(0o700)
                     if certificate:ca.write_text('fixture')
-                    script='set -eu\nbase=$1\n'+block+'\nprintf "%s\\n" "$#" "$@"\n'
+                    script='set -eu\nbase=$1\nlegacy_spatial=false\n'+block+'\nprintf "%s\\n" "$#" "$@"\n'
                     result=subprocess.check_output(['sh','-c',script,'test',str(base)],text=True).splitlines()
                     expected=['4','--telegram-curl',str(curl),'--telegram-ca',str(ca)] if executable and certificate else ['0']
                     self.assertEqual(result,expected)

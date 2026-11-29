@@ -31,16 +31,22 @@ static bool core_merge_status(cJSON *status,const cJSON *report,const cJSON *hea
  const char *const fields[]={"working_status","error","battery_level","clean_area_m2","clean_time_s","statistics_units_source","vendor_error_code",NULL};
  cJSON *native=cJSON_GetObjectItemCaseSensitive(status,"telemetry_source");
  bool cache=cJSON_IsString(native)&&!strcmp(native->valuestring,"app_server_cache");
+ cJSON *profile=cJSON_GetObjectItemCaseSensitive(status,"app_server_profile");
+ bool raw_units=cJSON_IsString(profile)&&(!strcmp(profile->valuestring,"okami-issue15"));
  bool conflict=false;
  for(unsigned i=0;fields[i]&&i<5;i++){
-  cJSON *a=cJSON_GetObjectItemCaseSensitive(status,fields[i]),*b=cJSON_GetObjectItemCaseSensitive(report,fields[i]);
+  const char *key=raw_units&&i>=3?(i==3?"vendor_clean_area_raw":"vendor_clean_time_raw"):fields[i];
+  cJSON *a=cJSON_GetObjectItemCaseSensitive(status,key),*b=cJSON_GetObjectItemCaseSensitive(report,key);
+  if(raw_units&&i>=3&&(!cJSON_IsNumber(a)||!cJSON_IsNumber(b)))conflict=true;
   if(cache&&a&&b&&!cJSON_Compare(a,b,1))conflict=true;
  }
  replace_value(status,"core_report_matches_cache",cJSON_CreateBool(!conflict));
  replace_value(status,"core_report_received_at",cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(report,"received_at"),1));
  replace_value(status,"core_report_received_monotonic_ms",cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(report,"received_monotonic_ms"),1));
+ replace_value(status,"complete_status_report",cJSON_CreateBool(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(report,"complete_status_report"))));
  if(conflict)return false; /* A delayed IPC snapshot must never overwrite a newer native cache. */
  for(unsigned i=0;fields[i];i++){
+  if(raw_units&&(i==3||i==4||i==5))continue; /* Preserve exact-profile cache normalization (or unknown units). */
   cJSON *v=cJSON_GetObjectItemCaseSensitive(report,fields[i]);if(v)replace_value(status,fields[i],cJSON_Duplicate(v,1));
  }
  replace_value(status,"telemetry_source",cJSON_CreateString("local_core_ipc"));

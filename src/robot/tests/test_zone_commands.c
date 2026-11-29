@@ -14,6 +14,16 @@ int main(void){
  assert(zones_refresh_pair("8e323cfe110e4aa78d680b34c6c26a4276ada7869d58f49de64c0440fa551f6c","f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c"));
  assert(!zones_refresh_pair("8e323cfe110e4aa78d680b34c6c26a4276ada7869d58f49de64c0440fa551f6c","b10fc7b48d1bdb990a2c37b82f7d45fa4fd7358f428f42d58ae885aca2970255"));
  assert(!zones_refresh_pair("4cf0709919f0e894a5d3ed1c60ca9d6bf11d7c47120077e23f6c13902c5d9a9a","f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c"));
+ assert(zones_refresh_pair("2431bc88d36cd71cb673be997706b5ca9cc0ed1ebd7b49b0d8e4546a93903034","7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7"));
+ assert(!zones_refresh_pair("2431bc88d36cd71cb673be997706b5ca9cc0ed1ebd7b49b0d8e4546a93903034","unknown"));
+ cJSON *empty=cJSON_CreateArray();const char *both="{\"virtual_wall_info\":[{\"x\":[-4,20],\"y\":[30,-9]}]}";
+ char *wallwire=issue15_zone_payload(empty,both);assert(wallwire);cJSON *walljson=cJSON_Parse(wallwire);free(wallwire);
+ assert(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(walljson,"laser_wall_line_x"))==2);
+ assert(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(walljson,"laser_wall_line_y"),1)->valueint==-9);
+ assert(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(walljson,"forbidden_zone_x"))==0);cJSON_Delete(walljson);
+ assert(!issue15_zone_payload(empty,"{\"virtual_wall_info\":[{\"x\":[1,1],\"y\":[2,2]}]}"));
+ assert(!issue15_zone_payload(empty,"{\"virtual_wall_info\":[{\"x\":[1,2,3],\"y\":[2,3]}]}"));
+ wallwire=issue15_zone_payload(empty,"{\"virtual_wall_info\":[]}");assert(wallwire&&strstr(wallwire,"laser_wall_line_x"));free(wallwire);cJSON_Delete(empty);
  unsigned char message[4096];
  /* Expected bytes follow native type6 receiver: length/count/type/x/-y.
   * Unequal signed coordinates expose axis swaps and incorrect scaling. */
@@ -37,6 +47,7 @@ int main(void){
  /* RoboJet must send flat legacy JSON, never a 36-byte native record.
   * Empty array deletes polygons only: wall keys must remain absent. */
  sends=0;assert(!zones_send(3,123,a,"unused")&&sends==1&&types[0]==1);
+ unsigned char expected[4096];memcpy(expected,sent[0],4096);sends=0;assert(!zones_send(4,123,a,"unused")&&sends==1&&types[0]==1&&!memcmp(expected,sent[0],4096));
  cJSON *legacy_json=cJSON_Parse((char*)sent[0]);assert(legacy_json);
  assert(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(legacy_json,"forbidden_zone_x"))==0);
  assert(!cJSON_GetObjectItemCaseSensitive(legacy_json,"laser_wall_line_x"));cJSON_Delete(legacy_json);

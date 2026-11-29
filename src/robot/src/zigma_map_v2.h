@@ -52,6 +52,16 @@ static bool v2_block(const struct map *m,size_t *off,struct map_pb *b){
  if(n>m->size-*off)return false;
  *b=(struct map_pb){m->data+*off,m->data+*off+n};*off+=n;return true;
 }
+static bool map_pb_grid(struct map *m,struct map_pb grid){
+ m->grid=(size_t)(grid.p-m->data);m->packed=(uint32_t)(grid.end-grid.p);m->protobuf=true;
+ unsigned seen=0;struct map_field f;
+ while(grid.p<grid.end){if(!map_field(&grid,&f))return false;
+  if(f.number==1){if((seen&1)||f.wire!=2||!v2_limits(f.bytes,m))return false;seen|=1;}
+  else if(f.number==4){if((seen&2)||f.wire!=2||f.bytes.p!=f.bytes.end)return false;seen|=2;}
+  else if(f.number==5)return false; /* TSDF is not an occupancy map. */
+ }
+ return seen==3&&v2_cells(m,NULL);
+}
 static bool map_v2(struct map *m){
  if(m->size<160)return false;
  uint32_t sum=0;for(size_t i=0;i<m->size;i++)if(i<152||i>=156)sum+=m->data[i];if(sum!=u32(m->data+152))return false;
@@ -61,12 +71,23 @@ static bool map_v2(struct map *m){
  if(zone_size!=(uint64_t)(zones.end-zones.p))return false;
  /* Verified v2 framing: zone config, 16-byte metadata, Grid2D, relocation. */
  if(!v2_block(m,&off,&extra)||extra.end-extra.p!=16||!v2_block(m,&off,&grid)||!v2_block(m,&off,&tail)||off!=m->size)return false;
- m->grid=(size_t)(grid.p-m->data);m->packed=(uint32_t)(grid.end-grid.p);m->protobuf=true;
- unsigned seen=0;struct map_field f;
- while(grid.p<grid.end){if(!map_field(&grid,&f))return false;
-  if(f.number==1){if((seen&1)||f.wire!=2||!v2_limits(f.bytes,m))return false;seen|=1;}
-  else if(f.number==4){if((seen&2)||f.wire!=2||f.bytes.p!=f.bytes.end)return false;seen|=2;}
-  else if(f.number==5)return false; /* TSDF is not an occupancy map. */
- }
- return seen==3&&v2_cells(m,NULL);
+ return map_pb_grid(m,grid);
+}
+
+/* Issue15 native parse_from_file 0x2346c0: v0 header is 24 bytes,
+ * v1 header is 156. Native checksum zeroes its field and sums size-4
+ * bytes (the final four grid bytes are excluded by the vendor algorithm).
+ * These formats have no v2 relocation tail. Preview only, never restore. */
+static bool map_legacy(struct map *m){
+ unsigned version=u32(m->data+4);if(version>1)return false;
+ size_t header=version?156:24,check=header-4;
+ if(m->size<header+12)return false;
+ uint32_t sum=0;for(size_t i=0;i<m->size-4;i++)if(i<check||i>=check+4)sum+=m->data[i];
+ if(sum!=u32(m->data+check))return false;
+ size_t off=header;struct map_pb zones,extra,grid;
+ if(!v2_block(m,&off,&zones)||zones.end-zones.p<12)return false;
+ uint64_t n=12+(uint64_t)u32(zones.p+4)*16+(uint64_t)u32(zones.p+8)*32;
+ if(n!=(uint64_t)(zones.end-zones.p))return false;
+ if(!v2_block(m,&off,&extra)||extra.end-extra.p!=16||!v2_block(m,&off,&grid)||off!=m->size)return false;
+ return map_pb_grid(m,grid);
 }

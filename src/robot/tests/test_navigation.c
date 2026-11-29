@@ -39,6 +39,11 @@ static int wake_fake(bool check,int lock){
 int main(void){
  cJSON *m=cJSON_Parse("{\"available\":true,\"map_id\":\"a\",\"width\":100,\"height\":100,\"map_origin\":[40,50]}");
  assert(nav_map(m,20,30));assert(!nav_map(m,60,30));assert(nav_map(m,-40,-50));assert(!nav_map(m,-41,0));
+ cJSON *scaled=cJSON_Duplicate(m,1);cJSON_AddStringToObject(scaled,"source","issue15_navigation_cache");cJSON_AddNumberToObject(scaled,"resolution_m",0.1);
+ assert(zigma_control_scale(scaled)==2&&nav_map(scaled,118,98)&&!nav_map(scaled,120,98));
+ assert(nav_map(scaled,-80,-100)&&!nav_map(scaled,-81,-100));
+ cJSON_SetNumberValue(nv(scaled,"resolution_m"),0.05000000074505806);assert(zigma_control_scale(scaled)==1);
+ cJSON_SetNumberValue(nv(scaled,"resolution_m"),0);assert(!nav_map(scaled,0,0));cJSON_Delete(scaled);
  int n;assert(nav_int("-10",-20000,20000,&n)&&n==-10);assert(!nav_int("nan",-20000,20000,&n));assert(!nav_int("1.5",-20000,20000,&n));
  cJSON *s=cJSON_Parse("{\"working_status\":\"Standby\",\"error\":\"NoError\"}");
  cJSON_AddNumberToObject(s,"cache_read_at",time(NULL));cJSON_AddNumberToObject(s,"local_link_received_at",time(NULL));

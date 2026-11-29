@@ -7,11 +7,12 @@
 #include <fcntl.h>
 #include <sys/file.h>
 #include "cJSON.h"
+#include "zigma_grid_units.h"
 static volatile sig_atomic_t nav_cancelled;
 static void nav_signal(int sig){(void)sig;nav_cancelled=1;}
 static const char *nav_path(const char *env,const char *fallback){const char *v=getenv(env);return v&&*v?v:fallback;}
 static cJSON *nav_read(const char *file){
- FILE *f=fopen(file,"rb");if(!f)return NULL;char *b=malloc(2*1024*1024+1);if(!b){fclose(f);return NULL;}size_t n=fread(b,1,2*1024*1024,f);bool ok=!ferror(f)&&feof(f);fclose(f);b[n]=0;cJSON *j=ok?cJSON_ParseWithLengthOpts(b,n+1,NULL,1):NULL;free(b);return j;
+ FILE *f=fopen(file,"rb");if(!f)return NULL;char *b=malloc(4*1024*1024+1);if(!b){fclose(f);return NULL;}size_t n=fread(b,1,4*1024*1024,f);bool ok=!ferror(f)&&feof(f);fclose(f);b[n]=0;cJSON *j=ok?cJSON_ParseWithLengthOpts(b,n+1,NULL,1):NULL;free(b);return j;
 }
 static cJSON *nv(const cJSON *j,const char *k){return cJSON_GetObjectItemCaseSensitive(j,k);}
 static double nn(const cJSON *j,const char *k){cJSON *v=nv(j,k);return cJSON_IsNumber(v)?v->valuedouble:NAN;}
@@ -35,7 +36,9 @@ static int nav_volume(bool set,int value){
  double until=nav_clock()+15;while(nav_clock()<until){s=nav_status();bool ok=nav_link(s)&&nn(s,"cache_read_at")>sent&&nn(s,"volume")==value;cJSON_Delete(s);if(ok)return 0;sleep(1);}
  fprintf(stderr,"Volume dispatched but not confirmed\n");return 4;
 }
-static bool nav_map(cJSON *m,int x,int y){
+static bool nav_map(cJSON *m,int native_x,int native_y){
+ double scale=zigma_control_scale(m),x=native_x/scale,y=native_y/scale;
+ if(!isfinite(scale)||scale<=0)return false;
  cJSON *o=nv(m,"map_origin"),*ox=cJSON_GetArrayItem(o,0),*oy=cJSON_GetArrayItem(o,1);
  return cJSON_IsTrue(nv(m,"available"))&&*ns(m,"map_id")&&cJSON_IsNumber(ox)&&cJSON_IsNumber(oy)&&isfinite(ox->valuedouble)&&isfinite(oy->valuedouble)&&x+ox->valuedouble>=0&&y+oy->valuedouble>=0&&x+ox->valuedouble<nn(m,"width")&&y+oy->valuedouble<nn(m,"height");
 }
@@ -52,7 +55,7 @@ static int nav_progress(cJSON *s,cJSON *m,int x,int y,bool dock,bool *started){
  if(!strcmp(w,"PlanningLocation")||!strcmp(w,"Relocation"))return 0;
  if(strcmp(w,"Standby"))return -5;
  cJSON *p=nv(s,"navigation_pose");if(!nav_recent(nn(p,"cache_read_at"))||!nav_same_map(m,p))return -3;
- cJSON *o=nv(m,"map_origin");double px=x+cJSON_GetArrayItem(o,0)->valuedouble,py=y+cJSON_GetArrayItem(o,1)->valuedouble;
+ cJSON *o=nv(m,"map_origin");double scale=zigma_control_scale(m),px=x/scale+cJSON_GetArrayItem(o,0)->valuedouble,py=y/scale+cJSON_GetArrayItem(o,1)->valuedouble;
  double dx=nn(p,"x")-px,dy=nn(p,"y")-py;
  return isfinite(dx)&&isfinite(dy)&&hypot(dx,dy)<=3?1:-5;
 }

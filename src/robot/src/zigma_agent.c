@@ -24,6 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "cJSON.h"
+#include "zigma_grid_units.h"
 #include "zigma_experimental.h"
 #include "zigma_timezone.h"
 
@@ -32,6 +33,7 @@
 #define BEGIN "# BEGIN ZIGMA LOCAL SCHEDULES"
 #define END "# END ZIGMA LOCAL SCHEDULES"
 static char data_dir[512], web_dir[512], token[129], executable[512];
+static bool legacy_spatial=false;
 static const char *bind_ip="127.0.0.1", *robot="Caccamora", *mode="demo";
 static const char *settings_bin=NULL,*area_bin=NULL,*zones_bin=NULL;
 static const char *maps_bin=NULL,*maps_dir=NULL,*map_library_dir=NULL,*maps_app_pid=NULL;
@@ -247,7 +249,7 @@ static void demo_tick(void) {
  if(strcmp(mode,"demo"))return;
  if(!strcmp(activity,"returning")&&time(NULL)-action_at>8){strcpy(activity,"charging");event("state","At the dock · simulation");save_state();}
 }
-static bool reset_waiting(void){cJSON *p=get(state,"map_reset_pending");const char *phase=str(p,"phase","");return cJSON_IsObject(p)&&strcmp(phase,"not_sent")&&strcmp(phase,"new_map_observed")&&strcmp(phase,"superseded");}
+static bool reset_waiting(void){cJSON *p=get(state,"map_reset_pending");const char *phase=str(p,"phase","");return cJSON_IsObject(p)&&strcmp(phase,"not_sent")&&strcmp(phase,"new_map_observed")&&strcmp(phase,"native_restored")&&strcmp(phase,"superseded");}
 static bool update_map_reset(void);
 #include "zigma_command_feedback.h"
 #include "zigma_wifi.h"
@@ -257,6 +259,7 @@ static void experimental_view(cJSON *out,bool settings){
  if(settings){setbool(out,"experimental_auto_wakeup",e.auto_wakeup);setbool(out,"experimental_manual_control",e.manual_control);setbool(out,"experimental_editable",e.valid);}
  else{cJSON *o=cJSON_CreateObject();setbool(o,"auto_wakeup",e.auto_wakeup);setbool(o,"manual_control",e.manual_control);cJSON_AddItemToObject(out,"experimental",o);}
 }
+static void issue15_progress_current(cJSON *status,double now);
 static cJSON *status_json(void) {
  update_map_reset();
  demo_tick(); cJSON *o=NULL;
@@ -281,13 +284,26 @@ static cJSON *status_json(void) {
   double link_age=(current.tv_sec+current.tv_nsec/1e9)-(cJSON_IsNumber(get(o,"local_link_received_at"))?get(o,"local_link_received_at")->valuedouble:0);
   setbool(o,"local_link_active",cache_available&&link_age>=0&&link_age<=15);
   if(ts>0&&age>=0)setnum(o,"observation_age_s",floor(age));else cJSON_AddNullToObject(o,"observation_age_s");
+  struct timespec monotonic;clock_gettime(CLOCK_MONOTONIC,&monotonic);
+  issue15_progress_current(o,monotonic.tv_sec*1000.0+monotonic.tv_nsec/1e6);
+  double receipt=cJSON_IsNumber(get(o,"core_report_received_monotonic_ms"))?get(o,"core_report_received_monotonic_ms")->valuedouble:0;
+  double report_age=monotonic.tv_sec+monotonic.tv_nsec/1e9-receipt/1000;
+  bool report_valid=cJSON_IsTrue(get(o,"core_active"))&&cJSON_IsTrue(get(o,"core_report_matches_cache"))&&cJSON_IsTrue(get(o,"complete_status_report"))&&receipt>0&&report_age>=0;
+  setbool(o,"status_report_recent",report_valid&&report_age<=30);
+  if(report_valid)setnum(o,"status_report_age_s",floor(report_age));else cJSON_AddNullToObject(o,"status_report_age_s");
+  setstr(o,"status_report_time_kind","local_receive_time");
   setbool(o,"statistics_available",cJSON_IsNumber(get(o,"clean_time_s"))&&cJSON_IsNumber(get(o,"clean_area_m2")));
+  cJSON *reference=get(o,"native_map_reference");
+  if(reference){double read_at=cJSON_IsNumber(get(reference,"cache_read_at"))?get(reference,"cache_read_at")->valuedouble:0,reference_age=current.tv_sec+current.tv_nsec/1e9-read_at;
+   if(!cJSON_IsObject(reference)||read_at<=0||reference_age<0||reference_age>15)cJSON_DeleteItemFromObjectCaseSensitive(o,"native_map_reference");
+  }
   cJSON *pose=get(o,"navigation_pose"),*read_at=get(pose,"cache_read_at");double pose_age=cJSON_IsNumber(read_at)?current.tv_sec+current.tv_nsec/1e9-read_at->valuedouble:-1;
   if(pose_age<0||pose_age>15)cJSON_DeleteItemFromObjectCaseSensitive(o,"navigation_pose");
   if(!get(o,"working_status"))setstr(o,"working_status","unknown");
   setstr(o,"source","external_status_file");
  }
- cJSON *caps=cJSON_CreateObject();cJSON_AddBoolToObject(caps,"basic_control",!strcmp(mode,"demo")||control_bin);cJSON_AddBoolToObject(caps,"map_edit",!reset_waiting()&&(!strcmp(mode,"demo")||zones_bin));cJSON_AddBoolToObject(caps,"area_clean",!reset_waiting()&&(!strcmp(mode,"demo")||area_bin));cJSON_AddBoolToObject(caps,"zone_restriction_classes",strcmp(str(o,"app_server_profile",""),"robojet-issue08")!=0);cJSON_AddBoolToObject(caps,"goto",!reset_waiting()&&(!strcmp(mode,"demo")||control_bin));cJSON_AddItemToObject(o,"capabilities",caps);
+ cJSON *caps=cJSON_CreateObject();cJSON_AddBoolToObject(caps,"virtual_walls",!strcmp(str(o,"app_server_profile",""),"okami-issue15"));cJSON_AddBoolToObject(caps,"basic_control",!strcmp(mode,"demo")||control_bin);cJSON_AddBoolToObject(caps,"map_edit",!reset_waiting()&&(!strcmp(mode,"demo")||zones_bin));cJSON_AddBoolToObject(caps,"area_clean",!reset_waiting()&&(!strcmp(mode,"demo")||area_bin));cJSON_AddBoolToObject(caps,"zone_restriction_classes",strcmp(str(o,"app_server_profile",""),"robojet-issue08")!=0&&strcmp(str(o,"app_server_profile",""),"okami-issue15")!=0);cJSON_AddBoolToObject(caps,"goto",!reset_waiting()&&(!strcmp(mode,"demo")||control_bin));
+ cJSON_AddItemToObject(o,"capabilities",caps);setbool(o,"legacy_spatial",legacy_spatial);setbool(o,"telemetry_only",false);
  setbool(o,"map_reset_pending",reset_waiting());cJSON *transition=get(state,"map_reset_pending");if(transition&&!strcmp(str(transition,"operation",""),"restore"))cJSON_AddItemToObject(o,"map_restore",cJSON_Duplicate(transition,1));
  if(reset_waiting()||time(NULL)-num(transition,"completed_at",0)<15)cJSON_DeleteItemFromObjectCaseSensitive(o,"navigation_pose");
  cJSON *geometry=get(o,"map_geometry");double geometry_age=time(NULL)-num(geometry,"cache_read_at",0);
@@ -301,17 +317,18 @@ static bool rect_valid(cJSON *r) {
  return v[0]>=0&&v[1]>=0&&v[2]>=2&&v[3]>=2&&v[0]+v[2]<=120&&v[1]+v[3]<=90;
 }
 static bool issue_area(cJSON *body,char *err,size_t cap){
- cJSON *map=NULL,*st=NULL;bool ok=false;char *raw=map_file?read_file(map_file,2*1024*1024):NULL;
+ cJSON *map=NULL,*st=NULL;bool ok=false;char *raw=map_file?read_file(map_file,4*1024*1024):NULL;
  if(raw){map=strict_json(raw);free(raw);}cJSON *r=get(body,"rect"),*context=get(body,"map_context"),*origin=get(map,"map_origin"),*wanted=get(context,"map_origin");
  if(!cJSON_IsTrue(get(map,"available"))||!cJSON_IsObject(context)||!cJSON_IsString(get(map,"map_id"))||!strlen(str(map,"map_id",""))||strcmp(str(map,"map_id",""),str(context,"map_id",""))||!cJSON_IsNumber(get(context,"width"))||!cJSON_IsNumber(get(context,"height"))||num(map,"width",0)!=get(context,"width")->valuedouble||num(map,"height",0)!=get(context,"height")->valuedouble||cJSON_GetArraySize(origin)!=2||cJSON_GetArraySize(wanted)!=2){snprintf(err,cap,"The map changed. Draw the area again");goto done;}
  double xy[2];for(int i=0;i<2;i++){cJSON *a=cJSON_GetArrayItem(origin,i),*b=cJSON_GetArrayItem(wanted,i);if(!cJSON_IsNumber(a)||!cJSON_IsNumber(b)||!isfinite(a->valuedouble)||a->valuedouble!=b->valuedouble||floor(a->valuedouble)!=a->valuedouble||fabs(a->valuedouble)>20000){snprintf(err,cap,"The map origin changed or is unsupported");goto done;}xy[i]=a->valuedouble;}
  double v[4];const char *keys[]={"x","y","width","height"};for(int i=0;i<4;i++){cJSON *n=get(r,keys[i]);if(!cJSON_IsNumber(n)||!isfinite(n->valuedouble)||floor(n->valuedouble)!=n->valuedouble){snprintf(err,cap,"Rectangle coordinates must be whole grid cells");goto done;}v[i]=n->valuedouble;}
  if(v[0]<0||v[1]<0||v[2]<2||v[3]<2||v[0]+v[2]>num(map,"width",0)||v[1]+v[3]>num(map,"height",0)){snprintf(err,cap,"Select a valid rectangle inside the map");goto done;}
- double native[4]={v[0]-xy[0],v[1]-xy[1],v[0]+v[2]-xy[0],v[1]+v[3]-xy[1]};for(int i=0;i<4;i++)if(fabs(native[i])>20000){snprintf(err,cap,"Rectangle exceeds local protocol limits");goto done;}
+ double native[4]={v[0]-xy[0],v[1]-xy[1],v[0]+v[2]-xy[0],v[1]+v[3]-xy[1]};for(int i=0;i<4;i++){native[i]*=zigma_control_scale(map);if(!isfinite(native[i])||fabs(native[i]-round(native[i]))>0.0001||fabs(native[i])>20000){snprintf(err,cap,"Rectangle cannot be represented in the native control grid");goto done;}}
  st=status_json();const char *work=str(st,"working_status","unknown");bool available=cJSON_IsTrue(get(st,"fresh"))||(cJSON_IsTrue(get(st,"cache_available"))&&cJSON_IsTrue(get(st,"local_link_active")));
  if(!available||strcmp(str(st,"error","unknown"),"NoError")||(strcmp(work,"PileCharging")&&strcmp(work,"DirCharging")&&strcmp(work,"Standby")&&strcmp(work,"Pause")&&strcmp(work,"charging")&&strcmp(work,"idle")&&strcmp(work,"paused")&&(strcmp(str(st,"app_server_profile",""),"robojet-issue08")||strcmp(work,"Hibernating")))){snprintf(err,cap,"Area cleaning requires an idle robot with confirmed local communication and no error");goto done;}
  char values[4][24];for(int i=0;i<4;i++)snprintf(values[i],sizeof(values[i]),"%.0f",native[i]);char *args[]={(char*)area_bin,values[0],values[1],values[2],values[3],NULL};
  if(run_process(args,NULL,0)){snprintf(err,cap,"Area command failed or timed out; check the robot before retrying");goto done;}
+ cf_begin("area_clean",st);
  event("command","Area command dispatched; waiting for robot feedback");ok=true;
  done:cJSON_Delete(st);cJSON_Delete(map);return ok;
 }
@@ -325,6 +342,16 @@ static cJSON *zone_from_rect(cJSON *r,cJSON *flags,cJSON *map){
  if(v[0]<0||v[1]<0||v[2]<2||v[3]<2||v[0]+v[2]>num(map,"width",0)||v[1]+v[3]>num(map,"height",0)||!cJSON_IsBool(get(flags,"can_clean"))||!cJSON_IsBool(get(flags,"can_mop"))||(cJSON_IsTrue(get(flags,"can_clean"))&&cJSON_IsTrue(get(flags,"can_mop"))))return NULL;
  cJSON *z=cJSON_CreateObject(),*points=cJSON_CreateArray();for(int i=0;i<4;i++){cJSON *p=cJSON_CreateObject();setnum(p,"x",v[0]+(i>=2?v[2]:0));setnum(p,"y",v[1]+(i==1||i==2?v[3]:0));cJSON_AddItemToArray(points,p);}cJSON_AddItemToObject(z,"points",points);cJSON_AddBoolToObject(z,"can_clean",cJSON_IsTrue(get(flags,"can_clean")));cJSON_AddBoolToObject(z,"can_mop",cJSON_IsTrue(get(flags,"can_mop")));return z;
 }
+static cJSON *zone_from_line(cJSON *line,cJSON *map){
+ if(!cJSON_IsArray(line)||cJSON_GetArraySize(line)!=2)return NULL;
+ for(int i=0;i<2;i++)for(int j=0;j<2;j++){
+  cJSON *v=get(cJSON_GetArrayItem(line,i),j?"y":"x");double max=num(map,j?"height":"width",0);
+  if(!cJSON_IsNumber(v)||!isfinite(v->valuedouble)||floor(v->valuedouble)!=v->valuedouble||v->valuedouble<0||v->valuedouble>=max)return NULL;
+ }
+ cJSON *a=cJSON_GetArrayItem(line,0),*b=cJSON_GetArrayItem(line,1);
+ if(cJSON_Compare(get(a,"x"),get(b,"x"),1)&&cJSON_Compare(get(a,"y"),get(b,"y"),1))return NULL;
+ cJSON *z=cJSON_CreateObject();cJSON_AddStringToObject(z,"kind","virtual_wall");cJSON_AddItemToObject(z,"points",cJSON_Duplicate(line,1));cJSON_AddNullToObject(z,"can_clean");cJSON_AddNullToObject(z,"can_mop");return z;
+}
 static bool same_zone_point(cJSON *a,cJSON *b){const char *keys[]={"x","y"};for(int i=0;i<2;i++){cJSON *x=get(a,keys[i]),*y=get(b,keys[i]);if(!cJSON_IsNumber(x)||!cJSON_IsNumber(y)||!isfinite(x->valuedouble)||!isfinite(y->valuedouble)||fabs(x->valuedouble-y->valuedouble)>0.00001)return false;}return true;}
 static bool same_polygon(cJSON *a,cJSON *b){
  int n=cJSON_GetArraySize(a);if(!cJSON_IsArray(a)||!cJSON_IsArray(b)||(n!=4&&n!=2)||cJSON_GetArraySize(b)!=n)return false;
@@ -335,7 +362,7 @@ static bool same_zones(cJSON *a,cJSON *b){if(!cJSON_IsArray(a)||!cJSON_IsArray(b
 
 static bool issue_zones(cJSON *body,char *err,size_t cap){
  static time_t pending_until=0;static cJSON *pending_target=NULL;
- cJSON *map=NULL,*st=NULL,*target=NULL,*wire=NULL;char *raw=read_file(map_file,2*1024*1024),*payload=NULL;bool ok=false;
+ cJSON *map=NULL,*st=NULL,*target=NULL,*wire=NULL;char *raw=read_file(map_file,4*1024*1024),*payload=NULL;bool ok=false;
  if(raw){map=strict_json(raw);free(raw);}snprintf(err,cap,"Map or zones changed. Reload before editing");
  if(!zone_map_context(map,get(body,"map_context"))||!cJSON_IsArray(get(map,"zones"))||!cJSON_Compare(get(map,"zones"),get(body,"base_zones"),1))goto done;
  if(pending_target&&same_zones(get(map,"zones"),pending_target))pending_until=0;
@@ -345,16 +372,28 @@ static bool issue_zones(cJSON *body,char *err,size_t cap){
  const char *op=str(body,"operation","");int count=cJSON_GetArraySize(get(map,"zones")),index=num(body,"index",-1);
  if(strcmp(op,"add")&&strcmp(op,"update")&&strcmp(op,"delete")){snprintf(err,cap,"Unknown zone operation");goto done;}
  if(strcmp(op,"add")&&(!cJSON_IsNumber(get(body,"index"))||get(body,"index")->valuedouble!=index||index<0||index>=count)){snprintf(err,cap,"Select an existing zone");goto done;}
- bool legacy=!strcmp(str(st,"app_server_profile",""),"robojet-issue08");
- if(legacy&&strcmp(op,"add")&&cJSON_IsTrue(get(cJSON_GetArrayItem(get(map,"zones"),index),"read_only"))){snprintf(err,cap,"Virtual walls are preserved and cannot be edited here");goto done;}
- int editable=0;cJSON *existing;cJSON_ArrayForEach(existing,get(map,"zones"))if(!legacy||strcmp(str(existing,"kind",""),"virtual_wall"))editable++;
+ bool wall_support=!strcmp(str(st,"app_server_profile",""),"okami-issue15");
+ bool wall_edit=wall_support&&(!strcmp(op,"add")?!strcmp(str(body,"kind",""),"virtual_wall"):!strcmp(str(cJSON_GetArrayItem(get(map,"zones"),index),"kind",""),"virtual_wall"));
+ bool legacy=!strcmp(str(st,"app_server_profile",""),"robojet-issue08")||!strcmp(str(st,"app_server_profile",""),"okami-issue15");
+ if(legacy&&!wall_support&&strcmp(op,"add")&&cJSON_IsTrue(get(cJSON_GetArrayItem(get(map,"zones"),index),"read_only"))){snprintf(err,cap,"Virtual walls are preserved and cannot be edited here");goto done;}
+ int editable=0;cJSON *existing;cJSON_ArrayForEach(existing,get(map,"zones"))if(wall_edit?!strcmp(str(existing,"kind",""),"virtual_wall"):(!legacy||strcmp(str(existing,"kind",""),"virtual_wall")))editable++;
  if(editable>12||(!strcmp(op,"add")&&editable>=12)){snprintf(err,cap,"Maximum 12 zones");goto done;}
- target=cJSON_Duplicate(get(map,"zones"),1);if(!strcmp(op,"delete"))cJSON_DeleteItemFromArray(target,index);else{cJSON *z=zone_from_rect(get(body,"rect"),get(body,"flags"),map);if(z&&legacy&&(cJSON_IsTrue(get(z,"can_clean"))||cJSON_IsTrue(get(z,"can_mop")))){cJSON_Delete(z);z=NULL;}if(!z){snprintf(err,cap,"Select a valid rectangle and supported restriction type");goto done;}if(!strcmp(op,"add"))cJSON_AddItemToArray(target,z);else cJSON_ReplaceItemInArray(target,index,z);}
+ target=cJSON_Duplicate(get(map,"zones"),1);if(!strcmp(op,"delete"))cJSON_DeleteItemFromArray(target,index);else{cJSON *z=wall_edit?zone_from_line(get(body,"line"),map):zone_from_rect(get(body,"rect"),get(body,"flags"),map);if(z&&legacy&&(cJSON_IsTrue(get(z,"can_clean"))||cJSON_IsTrue(get(z,"can_mop")))){cJSON_Delete(z);z=NULL;}if(!z){snprintf(err,cap,"Select a valid rectangle and supported restriction type");goto done;}if(!strcmp(op,"add"))cJSON_AddItemToArray(target,z);else cJSON_ReplaceItemInArray(target,index,z);}
  wire=cJSON_CreateObject();cJSON_AddStringToObject(wire,"ProtocolVersion","1.0");cJSON_AddStringToObject(wire,"cmd_origin","app");cJSON *zones=cJSON_AddArrayToObject(wire,"forbidden_zone_info"),*z;
+ cJSON *walls=wall_support?cJSON_AddArrayToObject(wire,"virtual_wall_info"):NULL;
  cJSON *origin=get(map,"map_origin");double ox=cJSON_GetArrayItem(origin,0)->valuedouble,oy=cJSON_GetArrayItem(origin,1)->valuedouble;
- cJSON_ArrayForEach(z,target){if(legacy&&!strcmp(str(z,"kind",""),"virtual_wall"))continue;cJSON *points=get(z,"points");if(!cJSON_IsArray(points)||cJSON_GetArraySize(points)!=4||!cJSON_IsBool(get(z,"can_clean"))||!cJSON_IsBool(get(z,"can_mop"))){snprintf(err,cap,"Existing zones have an unsupported format; nothing sent");goto done;}cJSON *w=cJSON_CreateObject(),*xs=cJSON_AddArrayToObject(w,"x"),*ys=cJSON_AddArrayToObject(w,"y");cJSON_AddItemToArray(zones,w);
-  for(int i=0;i<4;i++){cJSON *p=cJSON_GetArrayItem(points,i),*x=get(p,"x"),*y=get(p,"y");if(!cJSON_IsNumber(x)||!cJSON_IsNumber(y)){snprintf(err,cap,"Invalid zone point");goto done;}double a=x->valuedouble-ox,b=y->valuedouble-oy;if(!isfinite(a)||!isfinite(b)||fabs(a)>20000||fabs(b)>20000||fabs(a-round(a))>0.00001||fabs(b-round(b))>0.00001){snprintf(err,cap,"Zone coordinates cannot be sent without loss; nothing changed");goto done;}cJSON_AddItemToArray(xs,cJSON_CreateNumber(round(a)));cJSON_AddItemToArray(ys,cJSON_CreateNumber(round(b)));}
-  cJSON_AddBoolToObject(w,"can_clean",cJSON_IsTrue(get(z,"can_clean")));cJSON_AddBoolToObject(w,"can_mop",cJSON_IsTrue(get(z,"can_mop")));}
+ cJSON_ArrayForEach(z,target){
+  bool wall=!strcmp(str(z,"kind",""),"virtual_wall");if(wall&&!wall_support){if(legacy)continue;snprintf(err,cap,"No wall encoder for this map format");goto done;}
+  int n=wall?2:4;cJSON *points=get(z,"points");
+  if(!cJSON_IsArray(points)||cJSON_GetArraySize(points)!=n||(!wall&&(!cJSON_IsBool(get(z,"can_clean"))||!cJSON_IsBool(get(z,"can_mop"))))){snprintf(err,cap,"Existing geometry has an unsupported format; nothing sent");goto done;}
+  cJSON *w=cJSON_CreateObject(),*xs=cJSON_AddArrayToObject(w,"x"),*ys=cJSON_AddArrayToObject(w,"y");cJSON_AddItemToArray(wall?walls:zones,w);
+  for(int i=0;i<n;i++){cJSON *p=cJSON_GetArrayItem(points,i),*x=get(p,"x"),*y=get(p,"y");if(!cJSON_IsNumber(x)||!cJSON_IsNumber(y))goto done;double scale=zigma_control_scale(map),a=(x->valuedouble-ox)*scale,b=(y->valuedouble-oy)*scale;
+   if(!isfinite(a)||!isfinite(b)||fabs(a)>20000||fabs(b)>20000||fabs(a-round(a))>0.00001||fabs(b-round(b))>0.00001){snprintf(err,cap,"Coordinates cannot be represented in the native grid");goto done;}
+   cJSON_AddItemToArray(xs,cJSON_CreateNumber(round(a)));cJSON_AddItemToArray(ys,cJSON_CreateNumber(round(b)));}
+  if(!wall){cJSON_AddBoolToObject(w,"can_clean",cJSON_IsTrue(get(z,"can_clean")));cJSON_AddBoolToObject(w,"can_mop",cJSON_IsTrue(get(z,"can_mop")));}
+ }
+ if(walls&&(cJSON_GetArraySize(walls)>12||cJSON_GetArraySize(zones)>12)){snprintf(err,cap,"Maximum 12 walls and 12 polygons");goto done;}
+ if(wall_support){cJSON *ordered=cJSON_CreateArray();for(int kind=0;kind<2;kind++)cJSON_ArrayForEach(z,target)if((!strcmp(str(z,"kind",""),"virtual_wall"))==(kind==0))cJSON_AddItemToArray(ordered,cJSON_Duplicate(z,1));cJSON_Delete(target);target=ordered;}
  payload=cJSON_PrintUnformatted(wire);if(!payload||strlen(payload)>=4096){snprintf(err,cap,"Zone message exceeds protocol size");goto done;}
  char backup[1024],name[100];snprintf(name,sizeof(name),"zones-before-%ld-%d.json",(long)time(NULL),num(state,"sequence",0));path(backup,sizeof(backup),name);cJSON *prior=cJSON_CreateObject();cJSON_AddItemToObject(prior,"map_context",cJSON_Duplicate(get(body,"map_context"),1));cJSON_AddItemToObject(prior,"zones",cJSON_Duplicate(get(map,"zones"),1));char *snapshot=cJSON_PrintUnformatted(prior);cJSON_Delete(prior);bool saved=snapshot&&atomic_write(backup,snapshot);free(snapshot);if(!saved){snprintf(err,cap,"Could not back up current zones; nothing sent");goto done;}
  char *args[]={(char*)zones_bin,payload,NULL};pending_until=time(NULL)+30;
@@ -375,18 +414,23 @@ static bool issue_goto(cJSON *body,char *err,size_t cap){
  for(int i=0;i<2;i++){
   cJSON *n=get(body,keys[i]),*o=cJSON_GetArrayItem(origin,i);double size=get(map,dimensions[i])->valuedouble;
   if(!cJSON_IsNumber(n)||!isfinite(n->valuedouble)||floor(n->valuedouble)!=n->valuedouble||fabs(n->valuedouble)>20000||!cJSON_IsNumber(o)||!isfinite(o->valuedouble)||floor(o->valuedouble)!=o->valuedouble||!isfinite(size)||size<=0||n->valuedouble+o->valuedouble<0||n->valuedouble+o->valuedouble>=size)goto done;
-  xy[i]=(int)n->valuedouble;
+  double native=n->valuedouble*zigma_control_scale(map);
+  if(!isfinite(native)||fabs(native)>20000||fabs(native-round(native))>0.0001)goto done;
+  xy[i]=(int)round(native);
  }
  if(!strcmp(mode,"demo")){event("command","Go-to destination selected · simulation");ok=true;goto done;}
  if(!control_bin){snprintf(err,cap,"Go-to control is unavailable");goto done;}
  /* zigmactl rechecks recent status, idle state, map bounds and the optional wake. */
  char x[16],y[16];snprintf(x,sizeof x,"%d",xy[0]);snprintf(y,sizeof y,"%d",xy[1]);char *args[]={(char*)control_bin,"goto",x,y,NULL};
- if(run_process_timed(args,NULL,0,20)){snprintf(err,cap,"Go-to failed or timed out; inspect the robot before retrying");goto done;}
+ cJSON *baseline=status_json();
+ if(run_process_timed(args,NULL,0,20)){cJSON_Delete(baseline);snprintf(err,cap,"Go-to failed or timed out; inspect the robot before retrying");goto done;}
+ cf_begin("goto",baseline);cJSON *feedback=get(state,"command_feedback");cJSON_AddItemToObject(feedback,"target",cJSON_Duplicate(body,1));if(cJSON_IsObject(get(baseline,"navigation_pose")))cJSON_AddItemToObject(feedback,"initial_pose",cJSON_Duplicate(get(baseline,"navigation_pose"),1));cJSON_Delete(baseline);
  event("command","Go-to destination dispatched; arrival not confirmed");ok=true;
  done:cJSON_Delete(map);return ok;
 }
 
 static bool issue(const char *action,cJSON *body,char *err,size_t cap) {
+
  if(!strcmp(action,"goto"))return issue_goto(body,err,cap);
  /* Fan-only requests must never enter the clean/resume state machine. */
  if(!strcmp(action,"setfan")){
@@ -431,8 +475,30 @@ static bool issue(const char *action,cJSON *body,char *err,size_t cap) {
  const char *label=!strcmp(action,"pause")?"Pause":!strcmp(action,"dock")?"Returning to dock":!strcmp(action,"resume")?"Cleaning resumed":!strcmp(action,"area_clean")?"Area cleaning":"Cleaning started";
  char msg[160];snprintf(msg,sizeof(msg),"%s · simulation",label);event("command",msg);return true;
 }
+#include "zigma_native_identity.h"
+#include "zigma_process.h"
+static bool issue15_progress_age(cJSON *p,double now){
+ double read=num(p,"snapshot_monotonic_ms",0),start=num(p,"advance_window_start_monotonic_ms",0),end=num(p,"advance_window_end_monotonic_ms",0);
+ if(!cJSON_IsObject(p)||strcmp(str(p,"source",""),"issue15_debug_pose_watermark")||!isfinite(now)||!isfinite(read)||read<=0||now<read||now-read>15000)return false;
+ bool valid=cJSON_IsTrue(get(p,"advance_observed"))&&isfinite(start)&&isfinite(end)&&start>0&&end>=start&&read>=end;
+ setbool(p,"progress_recent",valid&&now-start<=15000);setbool(p,"pose_measurement_time_known",false);
+ if(valid)setnum(p,"advance_age_upper_bound_s",(now-start)/1000);else cJSON_DeleteItemFromObjectCaseSensitive(p,"advance_age_upper_bound_s");
+ return true;
+}
+static void issue15_progress_current(cJSON *status,double now){
+ cJSON *p=get(status,"native_pose_reports");double pid=num(p,"native_pid",0),birth=num(p,"native_start_ticks",0);
+ if(!p)return;
+ if(!isfinite(pid)||pid<2||pid>2147483647||pid!=floor(pid)||!isfinite(birth)||birth<=0||birth!=floor(birth)||birth>9007199254740991.0||!issue15_progress_age(p,now)||!zigma_native_process((int)pid,"/root/hoslam/demo_rplidar")||zigma_start_ticks((int)pid)!=(unsigned long long)birth)cJSON_DeleteItemFromObjectCaseSensitive(status,"native_pose_reports");
+}
+static bool issue15_map_current(cJSON *map){
+ if(strcmp(str(map,"source",""),"issue15_navigation_cache"))return !legacy_spatial;
+ if(!cJSON_IsTrue(get(map,"available")))return true;
+ struct timespec now;clock_gettime(CLOCK_MONOTONIC,&now);double age=now.tv_sec*1000.0+now.tv_nsec/1e6-num(map,"snapshot_monotonic_ms",0);
+ int pid=(int)num(map,"native_pid",0);
+ return age>=0&&age<=15000&&pid>0&&zigma_native_process(pid,"/root/hoslam/demo_rplidar")&&zigma_start_ticks(pid)==(unsigned long long)num(map,"native_start_ticks",0);
+}
 static cJSON *demo_map(void) {
- if(map_file){char *s=read_file(map_file,2*1024*1024);if(s){cJSON *o=strict_json(s);free(s);if(o){setstr(o,"source","external_map_file");cJSON *estimate=get(o,"position_estimate");struct timespec estimate_now;clock_gettime(CLOCK_REALTIME,&estimate_now);double age=estimate_now.tv_sec+estimate_now.tv_nsec/1e9-(cJSON_IsNumber(get(estimate,"received_at"))?get(estimate,"received_at")->valuedouble:0);if(age<0||age>6)cJSON_DeleteItemFromObjectCaseSensitive(o,"position_estimate");return o;}}}
+ if(map_file){char *s=read_file(map_file,4*1024*1024);if(s){cJSON *o=strict_json(s);free(s);if(o){if(legacy_spatial&&!issue15_map_current(o)){cJSON_Delete(o);o=cJSON_CreateObject();cJSON_AddBoolToObject(o,"available",false);setstr(o,"reason","active_map_unavailable");}if(strcmp(str(o,"source",""),"issue15_navigation_cache"))setstr(o,"source","external_map_file");cJSON *estimate=get(o,"position_estimate");struct timespec estimate_now;clock_gettime(CLOCK_REALTIME,&estimate_now);double age=estimate_now.tv_sec+estimate_now.tv_nsec/1e9-(cJSON_IsNumber(get(estimate,"received_at"))?get(estimate,"received_at")->valuedouble:0);if(age<0||age>6)cJSON_DeleteItemFromObjectCaseSensitive(o,"position_estimate");return o;}}}
  if(strcmp(mode,"demo")){cJSON *o=cJSON_CreateObject();cJSON_AddBoolToObject(o,"available",false);return o;}
  cJSON *o=cJSON_CreateObject(),*cells=cJSON_CreateArray();int w=120,h=90;
  cJSON_AddStringToObject(o,"map_id","demo");int origin[2]={0,0};cJSON_AddItemToObject(o,"map_origin",cJSON_CreateIntArray(origin,2));
@@ -566,7 +632,7 @@ static cJSON *settings_json(void){
  for(const char **k=(const char*[]){"volume","over_ridge","continue_clean",NULL};*k;k++){
   cJSON *v=get(!strcmp(mode,"demo")?state:telemetry,*k);if(v)cJSON_AddItemToObject(o,*k,cJSON_Duplicate(v,1));
  }
- setbool(o,"options_editable",!strcmp(mode,"demo")||options_bin!=NULL);cJSON_Delete(telemetry);
+ setbool(o,"options_editable",(!strcmp(mode,"demo")||options_bin!=NULL));cJSON_Delete(telemetry);
  if(!strcmp(mode,"demo")){setstr(o,"ntp_server",str(state,"ntp_server","time.google.com"));setbool(o,"ntp_enabled",true);}
  time_t now=time(NULL);struct tm local;localtime_r(&now,&local);char dt[32];strftime(dt,sizeof(dt),"%Y-%m-%dT%H:%M:%S",&local);setstr(o,"local_datetime",dt);setnum(o,"epoch",now);return o;
 }
@@ -686,6 +752,12 @@ static bool update_map_reset(void){
    * the native log in its producer timezone, not the web timezone. */
   if(seen&&success&&!strcmp(str(probe,"id",""),str(pending,"id",""))&&(!cJSON_IsTrue(get(pending,"native_confirmed"))||!cJSON_IsNumber(get(pending,"native_result_seen_at")))){setbool(pending,"native_confirmed",true);setnum(pending,"native_result_seen_at",time(NULL));save_state();}
   recovered=recovered&&cJSON_IsTrue(get(pending,"native_confirmed"))&&!strcmp(id,str(pending,"id",""))&&!strcmp(id,str(probe,"id",""))&&cJSON_IsNumber(get(probe,"result_at"))&&num(map,"snapshot_read_at",0)>=num(probe,"result_at",2147483647)&&strcmp(str(pending,"phase",""),"restore_failed");
+  if(!strcmp(str(pending,"profile",""),"okami-issue15")&&seen&&success&&!strcmp(str(probe,"id",""),str(pending,"id",""))&&cJSON_IsTrue(get(pending,"native_confirmed"))){
+   /* Native success confirms import and reference, never raster alignment. */
+   setstr(pending,"phase","native_restored");setnum(pending,"completed_at",time(NULL));setbool(pending,"saved_map_aligned",false);
+   cJSON *request=cJSON_Duplicate(pending,1);setstr(request,"library_dir",map_library_dir?map_library_dir:"");cJSON *cleanup=restore_helper("restore-cleanup",request);setbool(pending,"workspace_cleaned",cJSON_IsTrue(get(cleanup,"cleaned")));cJSON_Delete(cleanup);cJSON_Delete(request);
+   event("maps","Native map import confirmed. Active raster alignment is not established. No cleaning started");save_state();cJSON_Delete(probe);cJSON_Delete(native);cJSON_Delete(map);return true;
+  }
   cJSON_Delete(probe);
  }else recovered=recovered&&strcmp(id,str(pending,"id",""));
  cJSON_Delete(native);cJSON_Delete(map);
@@ -703,7 +775,7 @@ static void map_response(int fd,const char *request){
  struct stat current;struct timespec ts;clock_gettime(CLOCK_REALTIME,&ts);double now=ts.tv_sec+ts.tv_nsec/1e9;
  if(!map_file||stat(map_file,&current)){json_response(fd,200,demo_map());return;}
  bool changed=!wire||previous.st_ino!=current.st_ino||previous.st_size!=current.st_size||previous.st_mtim.tv_sec!=current.st_mtim.tv_sec||previous.st_mtim.tv_nsec!=current.st_mtim.tv_nsec||(expires&&(now>=expires||now<expires-6));
- if(changed){cJSON *map=demo_map();cJSON *at=get(get(map,"position_estimate"),"received_at");expires=cJSON_IsNumber(at)?at->valuedouble+6:0;
+ if(changed){cJSON *map=demo_map();cJSON *at=get(get(map,"position_estimate"),"received_at");expires=legacy_spatial?now+2.5:cJSON_IsNumber(at)?at->valuedouble+6:0;
   char *next=cJSON_PrintUnformatted(map);cJSON_Delete(map);if(!next){error_response(fd,500,"Map encoding failed");return;}
   free(wire);wire=next;previous=current;revision++;
  }
@@ -720,7 +792,7 @@ static bool saved_id(const char *id){
 static cJSON *saved_maps(const char *id){
  if(!maps_bin||!maps_dir)return NULL;
  size_t cap=id?400000:32768;char *buf=calloc(cap,1);if(!buf)return NULL;
- char *argv[]={(char*)maps_bin,id?"preview":"list",(char*)maps_dir,(char*)id,NULL};
+ char *argv[]={(char*)maps_bin,legacy_spatial?(id?"preview-legacy":"list-legacy"):(id?"preview":"list"),(char*)maps_dir,(char*)id,NULL};
  cJSON *o=NULL;if(!run_process(argv,buf,cap))o=strict_json(buf);free(buf);
  if(!cJSON_IsObject(o)||(!id&&!cJSON_IsArray(get(o,"items")))){cJSON_Delete(o);return NULL;}return o;
 }
@@ -755,7 +827,7 @@ static bool restore_master(int fd,cJSON *input){
  cJSON *context=restore_helper("restore-context",NULL);
  if(!ready||!cJSON_IsTrue(get(context,"idle"))||!saved_id(str(context,"id",""))||strcmp(str(input,"active_id",""),str(context,"id",""))||!cJSON_IsNumber(get(context,"log_inode"))||!cJSON_IsNumber(get(context,"log_offset"))){cJSON_Delete(context);error_response(fd,409,"Restore requires an idle robot, recent local communication and unchanged map identity. Refresh maps");return false;}
  cJSON *copy=map_library("preview",input);if(!copy||get(copy,"error")){cJSON_Delete(context);library_response(fd,copy);return false;}
- cJSON *pending=cJSON_Duplicate(context,1);setstr(pending,"source_id",str(context,"id",""));cJSON *before_map=demo_map();if(cJSON_IsNumber(get(before_map,"snapshot_read_at")))setnum(pending,"map_before_snapshot_at",num(before_map,"snapshot_read_at",0));cJSON_Delete(before_map);cJSON_Delete(context);setstr(pending,"operation_uid",str(input,"operation_uid",""));setstr(pending,"operation","restore");setstr(pending,"phase","prepared");setstr(pending,"id",str(copy,"id",""));setstr(pending,"uid",str(input,"uid",""));setnum(pending,"width",num(copy,"width",0));setnum(pending,"height",num(copy,"height",0));setnum(pending,"at",time(NULL));cJSON_Delete(copy);
+ cJSON *pending=cJSON_Duplicate(context,1);setstr(pending,"source_id",str(context,"id",""));cJSON *before_map=demo_map();if(cJSON_IsNumber(get(before_map,"snapshot_read_at")))setnum(pending,"map_before_snapshot_at",num(before_map,"snapshot_read_at",0));cJSON_Delete(before_map);cJSON_Delete(context);setstr(pending,"operation_uid",str(input,"operation_uid",""));setstr(pending,"operation","restore");setstr(pending,"phase","prepared");setstr(pending,"file_slot",str(copy,"id",""));setstr(pending,"id",!strcmp(str(pending,"profile",""),"okami-issue15")?str(copy,"native_reference_id",""):str(copy,"id",""));setstr(pending,"uid",str(input,"uid",""));setnum(pending,"width",num(copy,"width",0));setnum(pending,"height",num(copy,"height",0));setnum(pending,"at",time(NULL));cJSON_Delete(copy);
  cJSON *previous=old?cJSON_Duplicate(old,1):NULL;cJSON_DeleteItemFromObjectCaseSensitive(state,"map_reset_pending");cJSON_AddItemToObject(state,"map_reset_pending",pending);
  if(!save_state()){cJSON_DeleteItemFromObjectCaseSensitive(state,"map_reset_pending");if(previous)cJSON_AddItemToObject(state,"map_reset_pending",previous);error_response(fd,500,"Restore could not be recorded; no order sent");return false;}
  cJSON *request=cJSON_Duplicate(input,1);setstr(request,"library_dir",map_library_dir);setstr(request,"source_dir",maps_dir);cJSON *result=restore_helper("restore-native",request);cJSON_Delete(request);
@@ -796,10 +868,27 @@ static void delete_saved_map(int fd,cJSON *input,bool clear){
  if(result&&cJSON_IsTrue(get(result,"accepted"))){setstr(result,"backup_uid",backup_required?str(input,"uid",""):"");setbool(result,"backup_saved",backup_required);setbool(result,"map_reset_pending",clear);event("maps",clear?"Clear current map dispatched. Waiting for a new map; no cleaning started":"Map deletion dispatched. Refresh to confirm");save_state();}
  library_response(fd,result);
 }
+static void clear_all_issue15(int fd,cJSON *input){
+ if(strcmp(mode,"commands")||!maps_dir||!maps_app_pid||!cJSON_IsTrue(get(input,"confirm"))||strcmp(str(input,"confirmation_text",""),"CLEAR ALL")){error_response(fd,400,"Clear all requires explicit CLEAR ALL confirmation");return;}
+ if(reset_waiting()||(get(state,"map_clear_all_pending")&&strcmp(str(get(state,"map_clear_all_pending"),"phase",""),"not_sent")&&time(NULL)-num(get(state,"map_clear_all_pending"),"at",0)<30)){error_response(fd,409,"A map operation is pending; refresh before clearing all maps");return;}
+ cJSON *native=native_map_id();bool capable=cJSON_IsTrue(get(native,"clear_all_available"));const char *active=str(native,"id","");
+ if(!capable||strcmp(active,str(input,"active_id",""))){cJSON_Delete(native);error_response(fd,409,"Native map reference changed or Clear all is unavailable");return;}
+ cJSON *request=cJSON_Duplicate(input,1);setstr(request,"source_dir",maps_dir);setstr(request,"library_dir",map_library_dir?map_library_dir:"");setstr(request,"backup_name","Before clearing all maps");
+ cJSON *pending=cJSON_CreateObject();setstr(pending,"operation","clear_all");setstr(pending,"phase","prepared");setstr(pending,"id",active);setnum(pending,"at",time(NULL));cJSON_Delete(native);
+ cJSON_DeleteItemFromObjectCaseSensitive(state,"map_clear_all_pending");cJSON_AddItemToObject(state,"map_clear_all_pending",pending);
+ if(!save_state()){setstr(pending,"phase","not_sent");cJSON_Delete(request);error_response(fd,500,"Could not record operation; nothing sent");return;}
+ char *wire=cJSON_PrintUnformatted(request);cJSON_Delete(request);cJSON *result=NULL;
+ if(wire){char *args[]={(char*)maps_bin,"clear-all-native",(char*)maps_app_pid,wire,NULL};result=maps_helper_json(args,4096);free(wire);}
+ setstr(pending,"phase",result?(cJSON_IsTrue(get(result,"accepted"))?"dispatched":"not_sent"):"uncertain");save_state();
+ library_response(fd,result);
+}
 static const char *saved_name(const char *id){return str(get(state,"map_names"),id,"");}
 static cJSON *maps_catalog(void){
  update_map_reset();
  cJSON *o=saved_maps(NULL);if(!o)return NULL;
+ if(legacy_spatial){cJSON *st=status_json(),*reference=get(st,"native_map_reference");
+  if(cJSON_IsObject(reference))cJSON_AddItemToObject(o,"native_map_reference",cJSON_Duplicate(reference,1));
+  cJSON_Delete(st);setbool(o,"read_only",false);setstr(o,"warning","Saved-map alignment with the active navigation frame is not established.");}
  cJSON *item;cJSON_ArrayForEach(item,get(o,"items"))setstr(item,"name",saved_name(str(item,"id","")));
  cJSON *map=demo_map();const char *id=str(map,"map_id","");
  if(saved_id(id)&&!reset_waiting())cJSON_AddStringToObject(o,"last_observed_active_id",id);else cJSON_AddNullToObject(o,"last_observed_active_id");
@@ -808,13 +897,21 @@ static cJSON *maps_catalog(void){
     catalog demand, at most once per 30 seconds. Puron can save its current
     snapshot when answering; no map selection or clear is sent. */
  static time_t last_identity_query=0;
- if(!saved_id(str(native,"id",""))&&maps_bin&&maps_app_pid&&time(NULL)-last_identity_query>=30){
+ if(!legacy_spatial&&!saved_id(str(native,"id",""))&&maps_bin&&maps_app_pid&&time(NULL)-last_identity_query>=30){
   last_identity_query=time(NULL);char *args[]={(char*)maps_bin,"refresh-active",(char*)maps_app_pid,NULL};
   cJSON *refreshed=maps_helper_json(args,2048);cJSON_Delete(native);native=refreshed;
  }
  const char *active=str(native,"id","");
- if(saved_id(active))cJSON_AddStringToObject(o,"native_active_id",active);else cJSON_AddNullToObject(o,"native_active_id");
- cJSON_AddBoolToObject(o,"delete_available",saved_id(active)&&map_library_dir&&!cJSON_IsFalse(get(native,"delete_available")));cJSON_AddBoolToObject(o,"clear_available",saved_id(active)&&strcmp(active,"0")&&map_library_dir&&!cJSON_IsFalse(get(native,"clear_available")));cJSON_AddBoolToObject(o,"reset_pending",reset_waiting());cJSON_AddBoolToObject(o,"library_available",map_library_dir!=NULL);cJSON_Delete(native);
+ if(legacy_spatial){setstr(o,"native_reference_id",active);const char *matched=NULL;unsigned matches=0;cJSON *entry;cJSON_ArrayForEach(entry,get(o,"items"))if(strlen(active)&&strcmp(active,"0")&&!strcmp(str(entry,"native_reference_id",""),active)){matched=str(entry,"id","");matches++;}if(matches==1)setstr(o,"reference_file_slot",matched);else cJSON_AddNullToObject(o,"reference_file_slot");setbool(o,"reference_ambiguous",matches>1);}
+ if(!legacy_spatial&&saved_id(active))cJSON_AddStringToObject(o,"native_active_id",active);else cJSON_AddNullToObject(o,"native_active_id");
+ cJSON_AddBoolToObject(o,"clear_all_available",!strcmp(mode,"commands")&&cJSON_IsTrue(get(native,"clear_all_available")));
+ cJSON_AddBoolToObject(o,"delete_available",saved_id(active)&&map_library_dir&&!cJSON_IsFalse(get(native,"delete_available")));cJSON_AddBoolToObject(o,"clear_available",saved_id(active)&&strcmp(active,"0")&&map_library_dir&&!cJSON_IsFalse(get(native,"clear_available")));cJSON_AddBoolToObject(o,"reset_pending",reset_waiting());cJSON_AddBoolToObject(o,"library_available",map_library_dir!=NULL);
+ cJSON *clearing=get(state,"map_clear_all_pending");
+ if(clearing){
+  if(!strcmp(str(clearing,"phase",""),"dispatched")&&!strcmp(active,"0")&&cJSON_IsArray(get(o,"items"))&&!cJSON_GetArraySize(get(o,"items"))&&!num(o,"unreadable_count",0)){setstr(clearing,"phase","catalog_empty_observed");setnum(clearing,"observed_at",time(NULL));save_state();}
+  cJSON_AddItemToObject(o,"clear_all",cJSON_Duplicate(clearing,1));
+ }
+ cJSON_Delete(native);
  cJSON_AddStringToObject(o,"active_source","observed_map_cache");cJSON_AddNumberToObject(o,"read_at",time(NULL));
  cJSON *context=restore_helper("restore-context",NULL);if(context)cJSON_AddItemToObject(o,"restore_context",context);
  cJSON_AddBoolToObject(o,"restore_available",!strcmp(mode,"commands")&&map_library_dir&&context&&cJSON_IsTrue(get(context,"idle"))&&(!reset_waiting()||strcmp(str(get(state,"map_reset_pending"),"operation",""),"restore")||!strcmp(str(get(state,"map_reset_pending"),"phase",""),"restore_failed")));
@@ -837,7 +934,7 @@ static void rename_saved_map(int fd,cJSON *input){
  if(!save_state()){cJSON_Delete(state);state=before;error_response(fd,500,"Map name was not saved");return;}
  cJSON_Delete(before);cJSON *result=cJSON_CreateObject();cJSON_AddStringToObject(result,"id",id);cJSON_AddStringToObject(result,"name",name);cJSON_AddStringToObject(result,"name_scope","zigma_free");json_response(fd,200,result);
 }
- 
+
 #include "zigma_sessions_api.h"
 #include "zigma_release.h"
 #include "zigma_brand.h"
@@ -896,6 +993,7 @@ static void api(int fd,const char *method,const char *url,const char *body,const
  if(!strcmp(method,"POST")&&!strcmp(url,"/api/voices/restore")){voice_put(fd,input,true);cJSON_Delete(input);return;}
  if(!strcmp(method,"POST")&&!strcmp(url,"/api/ssh-keys")){ssh_add(fd,input);cJSON_Delete(input);return;}
  if(!strcmp(method,"POST")&&!strcmp(url,"/api/map-library/activate")){restore_master(fd,input);cJSON_Delete(input);return;}
+ if(!strcmp(method,"POST")&&!strcmp(url,"/api/maps/clear-all")){clear_all_issue15(fd,input);cJSON_Delete(input);return;}
  if(!strcmp(method,"POST")&&!strcmp(url,"/api/maps/clear")){delete_saved_map(fd,input,true);cJSON_Delete(input);return;}
  if(!strcmp(method,"POST")&&!strcmp(url,"/api/maps/delete")){delete_saved_map(fd,input,false);cJSON_Delete(input);return;}
  if(!strcmp(method,"POST")&&!strncmp(url,"/api/map-library/",17)){
@@ -912,9 +1010,9 @@ static void api(int fd,const char *method,const char *url,const char *body,const
  }
  if(!strcmp(method,"PUT")&&!strcmp(url,"/api/settings")){char err[240];bool ok=settings_apply(input,err,sizeof(err));cJSON_Delete(input);if(!ok){error_response(fd,400,err);return;}json_response(fd,200,settings_json());return;}
  if(!strcmp(method,"POST")&&!strcmp(url,"/api/commands")){
-  char err[200];bool ok=issue(str(input,"action",""),input,err,sizeof(err));cJSON_Delete(input);
+  char action[32];snprintf(action,sizeof action,"%s",str(input,"action",""));char err[200];bool ok=issue(action,input,err,sizeof(err));cJSON_Delete(input);
   if(!ok){error_response(fd,400,err);return;}if(!save_state()){error_response(fd,500,"Command processed but not saved; do not retry automatically");return;}
-  cJSON *o=cJSON_CreateObject();cJSON_AddBoolToObject(o,"accepted",true);cJSON_AddNumberToObject(o,"dispatched_at",time(NULL));cJSON_AddStringToObject(o,"result",!strcmp(mode,"demo")?"simulated":"delivered_to_local_queue");cJSON_AddStringToObject(o,"mode",mode);json_response(fd,200,o);return;
+  cJSON *o=cJSON_CreateObject();cJSON_AddBoolToObject(o,"accepted",true);cJSON_AddNumberToObject(o,"dispatched_at",strcmp(mode,"demo")&&!strcmp(str(get(state,"command_feedback"),"action",""),action)?num(get(state,"command_feedback"),"dispatched_at",time(NULL)):time(NULL));cJSON_AddStringToObject(o,"result",!strcmp(mode,"demo")?"simulated":"delivered_to_local_queue");cJSON_AddStringToObject(o,"mode",mode);json_response(fd,200,o);return;
  }
  if(!strcmp(method,"PUT")&&!strcmp(url,"/api/schedules")){
   char err[200]={0};cJSON *old=cJSON_Duplicate(state,1),*jobs=validate_jobs(get(input,"items"),err,sizeof(err));cJSON_Delete(input);
@@ -977,7 +1075,7 @@ int main(int argc,char **argv){
  int run_id=0;const char *data_arg=NULL,*web_arg=NULL;
  for(int i=1;i<argc;i++){
   if(i+1>=argc){fprintf(stderr,"Options require a value\n");return 2;}const char *v=argv[++i],*k=argv[i-1];
-  if(!strcmp(k,"--release-file"))release_file=v;else if(!strcmp(k,"--core-records-dir"))core_records_dir=v;else if(!strcmp(k,"--telegram-curl"))telegram_curl=v;else if(!strcmp(k,"--telegram-ca"))telegram_ca=v;else if(!strcmp(k,"--voices-dir"))voices_dir=v;else if(!strcmp(k,"--ssh-keys-file"))ssh_keys_file=v;else if(!strcmp(k,"--options-bin"))options_bin=v;else if(!strcmp(k,"--cron-helper"))cron_helper=v;else if(!strcmp(k,"--map-library-dir"))map_library_dir=v;else if(!strcmp(k,"--maps-app-pid"))maps_app_pid=v;else if(!strcmp(k,"--maps-bin"))maps_bin=v;else if(!strcmp(k,"--maps-dir"))maps_dir=v;else if(!strcmp(k,"--zones-bin"))zones_bin=v;else if(!strcmp(k,"--data-dir"))data_arg=v;else if(!strcmp(k,"--web-dir"))web_arg=v;else if(!strcmp(k,"--port"))port=atoi(v);else if(!strcmp(k,"--listen"))bind_ip=v;else if(!strcmp(k,"--name"))robot=v;else if(!strcmp(k,"--mode"))mode=v;else if(!strcmp(k,"--area-bin"))area_bin=v;else if(!strcmp(k,"--settings-bin"))settings_bin=v;else if(!strcmp(k,"--control-bin"))control_bin=v;else if(!strcmp(k,"--status-file"))status_file=v;else if(!strcmp(k,"--map-file"))map_file=v;else if(!strcmp(k,"--cron-dir"))cron_dir=v;else if(!strcmp(k,"--crontab-bin"))cron_bin=v;else if(!strcmp(k,"--run-schedule"))run_id=atoi(v);else {fprintf(stderr,"Unknown option %s\n",k);return 2;}
+  if(!strcmp(k,"--legacy-spatial")||!strcmp(k,"--telemetry-only")){if(strcmp(v,"true")&&strcmp(v,"false")){fprintf(stderr,"Invalid legacy-spatial value\n");return 2;}legacy_spatial=!strcmp(v,"true");}else if(!strcmp(k,"--release-file"))release_file=v;else if(!strcmp(k,"--core-records-dir"))core_records_dir=v;else if(!strcmp(k,"--telegram-curl"))telegram_curl=v;else if(!strcmp(k,"--telegram-ca"))telegram_ca=v;else if(!strcmp(k,"--voices-dir"))voices_dir=v;else if(!strcmp(k,"--ssh-keys-file"))ssh_keys_file=v;else if(!strcmp(k,"--options-bin"))options_bin=v;else if(!strcmp(k,"--cron-helper"))cron_helper=v;else if(!strcmp(k,"--map-library-dir"))map_library_dir=v;else if(!strcmp(k,"--maps-app-pid"))maps_app_pid=v;else if(!strcmp(k,"--maps-bin"))maps_bin=v;else if(!strcmp(k,"--maps-dir"))maps_dir=v;else if(!strcmp(k,"--zones-bin"))zones_bin=v;else if(!strcmp(k,"--data-dir"))data_arg=v;else if(!strcmp(k,"--web-dir"))web_arg=v;else if(!strcmp(k,"--port"))port=atoi(v);else if(!strcmp(k,"--listen"))bind_ip=v;else if(!strcmp(k,"--name"))robot=v;else if(!strcmp(k,"--mode"))mode=v;else if(!strcmp(k,"--area-bin"))area_bin=v;else if(!strcmp(k,"--settings-bin"))settings_bin=v;else if(!strcmp(k,"--control-bin"))control_bin=v;else if(!strcmp(k,"--status-file"))status_file=v;else if(!strcmp(k,"--map-file"))map_file=v;else if(!strcmp(k,"--cron-dir"))cron_dir=v;else if(!strcmp(k,"--crontab-bin"))cron_bin=v;else if(!strcmp(k,"--run-schedule"))run_id=atoi(v);else {fprintf(stderr,"Unknown option %s\n",k);return 2;}
  }
  if(!data_arg||port<1024||port>65535|| (strcmp(mode,"demo")&&strcmp(mode,"commands"))){fprintf(stderr,"Usage: zigma-agent --data-dir /absolute/path --web-dir /assets [--mode demo|commands] [--port 8765]\n");return 2;}
  if(strlen(data_arg)>=sizeof(data_dir)||!safe_path(data_arg)){fprintf(stderr,"Data directory requires an absolute shell-safe path\n");return 2;}snprintf(data_dir,sizeof(data_dir),"%s",data_arg);

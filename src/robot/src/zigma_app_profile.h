@@ -16,7 +16,10 @@ static const struct zigma_app_profile zigma_app_profiles[]={
   * allocated/copied as 4 + 36*count. Original Ciccia navigation is separate. */
  {"zigma-issue04","8084000b686d071f8f0590448087ff88d71deee3e55e772c86d41f27d704516c",0x49c44,0x4ab5c,0x49d92,0x4ab88,100},
  /* Legacy split wall/polygon format; zones field is polygon pointer only. */
- {"robojet-issue08","8e323cfe110e4aa78d680b34c6c26a4276ada7869d58f49de64c0440fa551f6c",0x4395c,0x43e08,0x43a7e,0x43e28,92}
+ {"robojet-issue08","8e323cfe110e4aa78d680b34c6c26a4276ada7869d58f49de64c0440fa551f6c",0x4395c,0x43e08,0x43a7e,0x43e28,92},
+ /* Issue15 get_system_info 0x15fe8 / recv_packet 0x161c2: 88-byte cache.
+  * Initialization at 0x3c57c+0x244; volume getter 0x181fc. No zone contract. */
+ {"okami-issue15","2431bc88d36cd71cb673be997706b5ca9cc0ed1ebd7b49b0d8e4546a93903034",0x3c7c4,0x3c7c0,0x3c8de,0,88}
 };
 static inline const struct zigma_app_profile *zigma_app_profile_hash(const char *hash){
  for(size_t i=0;i<sizeof(zigma_app_profiles)/sizeof(*zigma_app_profiles);i++)if(!strcmp(hash,zigma_app_profiles[i].sha256))return &zigma_app_profiles[i];

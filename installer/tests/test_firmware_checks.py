@@ -45,6 +45,34 @@ class FirmwareChecks(unittest.TestCase):
         outcome = next(line for line in result.stdout.splitlines() if line.startswith('RESULT:'))
         return outcome, result.stdout + result.stderr
 
+    def test_okami_issue15_strict_base(self):
+        name = 'okami-u100-plus-issue15-kernel11'
+        result, output = self.run_checks(name=name)
+        self.assertEqual(result, 'RESULT:full:0:/usr/bin:/usr/lib:/lib')
+        self.assertIn('Firmware recognized: ' + name, output)
+        for path in (APP, NAV, '/root/yg/ygclient', '/dev/mtd2', '/dev/mtd3'):
+            with self.subTest(path=path):
+                result, _ = self.run_checks(name=name, changed={path: 'a'*64})
+                self.assertTrue(result.startswith('RESULT:ssh:1:'))
+        catalog = copy.deepcopy(CATALOG)
+        catalog['variants'][name]['strict'] = 'yes'
+        with self.assertRaises(ValueError):
+            installer.firmware_checks(catalog)
+
+    def test_ciccia_issue15_strict_candidate(self):
+        name = 'ciccia-okami-issue15-kernel23'
+        result, output = self.run_checks(name=name)
+        self.assertEqual(result, 'RESULT:full:0:/usr/bin:/usr/lib:/lib')
+        self.assertIn('Firmware recognized: ' + name, output)
+        for path in CATALOG['variants'][name]['files']:
+            with self.subTest(path=path):
+                result, _ = self.run_checks(name=name, changed={path: 'a'*64})
+                self.assertTrue(result.startswith('RESULT:ssh:1:'))
+        for path in ('/dev/mtd1', '/dev/mtd2', '/root/modules/8189fs.ko'):
+            old = CATALOG['variants']['okami-u100-plus-issue15-kernel11']['files'][path]
+            result, _ = self.run_checks(name=name, changed={path: old})
+            self.assertTrue(result.startswith('RESULT:ssh:1:'))
+
     def test_abir_profile_strict_components(self):
         cp = next(p for p in CATALOG['variants'][BASE]['component_profiles']
                   if p['name'] == 'abir-x8-issue12-kernel20')
