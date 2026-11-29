@@ -21,3 +21,6 @@ ctx.app.status=status;ctx.app.mapView='laser';assert(!ctx.editableMapFrame());
 ctx.app.mapView='geometry';assert(!ctx.editableMapFrame());
 ctx.app.mapView='detailed';ctx.app.map={...map,zones_read_only:true};assert(!ctx.zoneEditingReady());
 console.log('Detailed/live coordinate transforms, frame mismatch, reset, relocation, hibernation and read-only guards: PASS');
+
+assert(ctx.geometryIdle({...status,app_server_profile:'robojet-x-style-issue16'}));
+assert(!ctx.geometryIdle({...status,app_server_profile:'robojet-x-style-issue16'},true));

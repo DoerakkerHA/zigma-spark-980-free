@@ -302,7 +302,7 @@ static cJSON *status_json(void) {
   if(!get(o,"working_status"))setstr(o,"working_status","unknown");
   setstr(o,"source","external_status_file");
  }
- cJSON *caps=cJSON_CreateObject();cJSON_AddBoolToObject(caps,"virtual_walls",!strcmp(str(o,"app_server_profile",""),"okami-issue15"));cJSON_AddBoolToObject(caps,"basic_control",!strcmp(mode,"demo")||control_bin);cJSON_AddBoolToObject(caps,"map_edit",!reset_waiting()&&(!strcmp(mode,"demo")||zones_bin));cJSON_AddBoolToObject(caps,"area_clean",!reset_waiting()&&(!strcmp(mode,"demo")||area_bin));cJSON_AddBoolToObject(caps,"zone_restriction_classes",strcmp(str(o,"app_server_profile",""),"robojet-issue08")!=0&&strcmp(str(o,"app_server_profile",""),"okami-issue15")!=0);cJSON_AddBoolToObject(caps,"goto",!reset_waiting()&&(!strcmp(mode,"demo")||control_bin));
+ cJSON *caps=cJSON_CreateObject();cJSON_AddBoolToObject(caps,"virtual_walls",(!strcmp(str(o,"app_server_profile",""),"okami-issue15")||!strcmp(str(o,"app_server_profile",""),"robojet-x-style-issue16")));cJSON_AddBoolToObject(caps,"basic_control",!strcmp(mode,"demo")||control_bin);cJSON_AddBoolToObject(caps,"map_edit",!reset_waiting()&&(!strcmp(mode,"demo")||zones_bin));cJSON_AddBoolToObject(caps,"area_clean",!reset_waiting()&&(!strcmp(mode,"demo")||area_bin));cJSON_AddBoolToObject(caps,"zone_restriction_classes",strcmp(str(o,"app_server_profile",""),"robojet-issue08")!=0&&strcmp(str(o,"app_server_profile",""),"okami-issue15")!=0&&strcmp(str(o,"app_server_profile",""),"robojet-x-style-issue16")!=0);cJSON_AddBoolToObject(caps,"goto",!reset_waiting()&&(!strcmp(mode,"demo")||control_bin));
  cJSON_AddItemToObject(o,"capabilities",caps);setbool(o,"legacy_spatial",legacy_spatial);setbool(o,"telemetry_only",false);
  setbool(o,"map_reset_pending",reset_waiting());cJSON *transition=get(state,"map_reset_pending");if(transition&&!strcmp(str(transition,"operation",""),"restore"))cJSON_AddItemToObject(o,"map_restore",cJSON_Duplicate(transition,1));
  if(reset_waiting()||time(NULL)-num(transition,"completed_at",0)<15)cJSON_DeleteItemFromObjectCaseSensitive(o,"navigation_pose");
@@ -368,13 +368,14 @@ static bool issue_zones(cJSON *body,char *err,size_t cap){
  if(pending_target&&same_zones(get(map,"zones"),pending_target))pending_until=0;
  if(time(NULL)<pending_until){snprintf(err,cap,"Waiting for the previous zone update. Review the map before retrying");goto done;}
  st=status_json();const char *work=str(st,"working_status","");bool ready=cJSON_IsTrue(get(st,"fresh"))||(cJSON_IsTrue(get(st,"cache_available"))&&cJSON_IsTrue(get(st,"local_link_active")));
- if(!ready||strcmp(str(st,"error","unknown"),"NoError")||(strcmp(work,"charging")&&strcmp(work,"PileCharging")&&strcmp(work,"DirCharging")&&strcmp(work,"Standby")&&strcmp(work,"idle")&&(strcmp(str(st,"app_server_profile",""),"robojet-issue08")||strcmp(work,"Hibernating")))){snprintf(err,cap,"Zone editing requires an idle robot with confirmed local communication and no error");goto done;}
+ if(!ready||strcmp(str(st,"error","unknown"),"NoError")||(strcmp(work,"charging")&&strcmp(work,"PileCharging")&&strcmp(work,"DirCharging")&&strcmp(work,"Standby")&&strcmp(work,"idle")&&((strcmp(str(st,"app_server_profile",""),"robojet-issue08")&&strcmp(str(st,"app_server_profile",""),"robojet-x-style-issue16"))||strcmp(work,"Hibernating")))){snprintf(err,cap,"Zone editing requires an idle robot with confirmed local communication and no error");goto done;}
  const char *op=str(body,"operation","");int count=cJSON_GetArraySize(get(map,"zones")),index=num(body,"index",-1);
  if(strcmp(op,"add")&&strcmp(op,"update")&&strcmp(op,"delete")){snprintf(err,cap,"Unknown zone operation");goto done;}
  if(strcmp(op,"add")&&(!cJSON_IsNumber(get(body,"index"))||get(body,"index")->valuedouble!=index||index<0||index>=count)){snprintf(err,cap,"Select an existing zone");goto done;}
- bool wall_support=!strcmp(str(st,"app_server_profile",""),"okami-issue15");
+ bool floating_grid=!strcmp(str(st,"app_server_profile",""),"robojet-x-style-issue16");
+ bool wall_support=!strcmp(str(st,"app_server_profile",""),"okami-issue15")||!strcmp(str(st,"app_server_profile",""),"robojet-x-style-issue16");
  bool wall_edit=wall_support&&(!strcmp(op,"add")?!strcmp(str(body,"kind",""),"virtual_wall"):!strcmp(str(cJSON_GetArrayItem(get(map,"zones"),index),"kind",""),"virtual_wall"));
- bool legacy=!strcmp(str(st,"app_server_profile",""),"robojet-issue08")||!strcmp(str(st,"app_server_profile",""),"okami-issue15");
+ bool legacy=!strcmp(str(st,"app_server_profile",""),"robojet-issue08")||wall_support;
  if(legacy&&!wall_support&&strcmp(op,"add")&&cJSON_IsTrue(get(cJSON_GetArrayItem(get(map,"zones"),index),"read_only"))){snprintf(err,cap,"Virtual walls are preserved and cannot be edited here");goto done;}
  int editable=0;cJSON *existing;cJSON_ArrayForEach(existing,get(map,"zones"))if(wall_edit?!strcmp(str(existing,"kind",""),"virtual_wall"):(!legacy||strcmp(str(existing,"kind",""),"virtual_wall")))editable++;
  if(editable>12||(!strcmp(op,"add")&&editable>=12)){snprintf(err,cap,"Maximum 12 zones");goto done;}
@@ -388,8 +389,8 @@ static bool issue_zones(cJSON *body,char *err,size_t cap){
   if(!cJSON_IsArray(points)||cJSON_GetArraySize(points)!=n||(!wall&&(!cJSON_IsBool(get(z,"can_clean"))||!cJSON_IsBool(get(z,"can_mop"))))){snprintf(err,cap,"Existing geometry has an unsupported format; nothing sent");goto done;}
   cJSON *w=cJSON_CreateObject(),*xs=cJSON_AddArrayToObject(w,"x"),*ys=cJSON_AddArrayToObject(w,"y");cJSON_AddItemToArray(wall?walls:zones,w);
   for(int i=0;i<n;i++){cJSON *p=cJSON_GetArrayItem(points,i),*x=get(p,"x"),*y=get(p,"y");if(!cJSON_IsNumber(x)||!cJSON_IsNumber(y))goto done;double scale=zigma_control_scale(map),a=(x->valuedouble-ox)*scale,b=(y->valuedouble-oy)*scale;
-   if(!isfinite(a)||!isfinite(b)||fabs(a)>20000||fabs(b)>20000||fabs(a-round(a))>0.00001||fabs(b-round(b))>0.00001){snprintf(err,cap,"Coordinates cannot be represented in the native grid");goto done;}
-   cJSON_AddItemToArray(xs,cJSON_CreateNumber(round(a)));cJSON_AddItemToArray(ys,cJSON_CreateNumber(round(b)));}
+   if(!isfinite(a)||!isfinite(b)||fabs(a)>20000||fabs(b)>20000||(!floating_grid&&(fabs(a-round(a))>0.00001||fabs(b-round(b))>0.00001))){snprintf(err,cap,"Coordinates cannot be represented in the native grid");goto done;}
+   cJSON_AddItemToArray(xs,cJSON_CreateNumber(floating_grid?a:round(a)));cJSON_AddItemToArray(ys,cJSON_CreateNumber(floating_grid?b:round(b)));}
   if(!wall){cJSON_AddBoolToObject(w,"can_clean",cJSON_IsTrue(get(z,"can_clean")));cJSON_AddBoolToObject(w,"can_mop",cJSON_IsTrue(get(z,"can_mop")));}
  }
  if(walls&&(cJSON_GetArraySize(walls)>12||cJSON_GetArraySize(zones)>12)){snprintf(err,cap,"Maximum 12 walls and 12 polygons");goto done;}

@@ -3,8 +3,8 @@
 #include "../src/zigma_zones.c"
 #undef main
 #include <assert.h>
-static int sends;static long types[2];static unsigned char sent[2][4096];
-int zone_test_msgsnd(int q,const void *msg,size_t size,int flags){assert(q==123&&size==4096&&flags==IPC_NOWAIT&&sends<2);types[sends]=*(const long*)msg;memcpy(sent[sends++],(const unsigned char*)msg+sizeof(long),4096);return 0;}
+static int sends,fail_at=-1;static long types[4];static size_t sizes[4];static unsigned char sent[4][4096];
+int zone_test_msgsnd(int q,const void *msg,size_t size,int flags){assert(q==123&&size<=4096&&flags==IPC_NOWAIT&&sends<4);types[sends]=*(const long*)msg;sizes[sends]=size;memset(sent[sends],0,4096);memcpy(sent[sends],(const unsigned char*)msg+sizeof(long),size);return sends++==fail_at?-1:0;}
 static uint32_t word(unsigned char *p){uint32_t n;memcpy(&n,p,4);return n;}
 static float real(unsigned char *p){float n;memcpy(&n,p,4);return n;}
 int main(void){
@@ -57,6 +57,25 @@ int main(void){
  assert(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(legacy_json,"forbidden_zone_y"),0)->valueint==43); /* App negates Y exactly once. */
  assert(!cJSON_GetObjectItemCaseSensitive(legacy_json,"forbidden_zone_info"));cJSON_Delete(legacy_json);
  cJSON_ReplaceItemInObjectCaseSensitive(quad,"can_mop",cJSON_CreateTrue());sends=0;assert(zones_send(3,123,a,"unused")&&sends==0);
+
+ /* X-Style sends the binary unclassified format directly to navigation. */
+ assert(zones_profile_hash("c825795178830ba5097d40c26d9ca0cea37b4b5f3a4b11b582fbb6b4058bb1b6")==5);
+ assert(zones_refresh_pair("c825795178830ba5097d40c26d9ca0cea37b4b5f3a4b11b582fbb6b4058bb1b6","dc9fb51d8858cdd83856faf0ab889edb588c0ded3a39f6b70b27aafbe4fcfade"));
+ assert(!zones_refresh_pair("c825795178830ba5097d40c26d9ca0cea37b4b5f3a4b11b582fbb6b4058bb1b6","unknown"));
+ sends=0;assert(zones_send(5,123,a,both)&&!sends); /* Unsupported mop-only class. */
+ cJSON_ReplaceItemInObjectCaseSensitive(quad,"can_mop",cJSON_CreateFalse());
+ sends=0;assert(!zones_send(5,123,a,both)&&sends==3&&types[0]==5&&types[1]==6&&types[2]==16);
+ assert(sizes[0]==4096&&sizes[1]==4096&&sizes[2]==4096);
+ assert(word(sent[0])==24&&word(sent[0]+4)==1&&real(sent[0]+8)==-4&&real(sent[0]+12)==-30&&real(sent[0]+20)==9);
+ assert(word(sent[1])==40&&word(sent[1]+4)==1&&real(sent[1]+8)==-4&&real(sent[1]+12)==-43&&real(sent[1]+32)==20);
+ sends=0;assert(!zones_send(5,123,a,"{}")&&sends==2&&types[0]==6&&types[1]==16); /* Missing walls preserve. */
+ sends=0;assert(zones_send(5,123,a,"{\"virtual_wall_info\":null}")&&!sends);
+ sends=0;fail_at=1;assert(zones_send(5,123,a,both)&&sends==3&&types[2]==16); /* Partial dispatch still requests readback. */
+ sends=0;fail_at=0;assert(zones_send(5,123,a,both)&&sends==1);
+ sends=0;fail_at=2;assert(zones_send(5,123,a,both)&&sends==3);fail_at=-1;
+ cJSON_ReplaceItemInArray(cJSON_GetObjectItemCaseSensitive(quad,"x"),0,cJSON_CreateNumber(-4.5));
+ sends=0;assert(!zones_send(5,123,a,"{\"virtual_wall_info\":[{\"x\":[0.25,2],\"y\":[-3.5,4]}]}")&&real(sent[0]+8)==0.25&&real(sent[0]+12)==3.5&&real(sent[1]+8)==-4.5);
+ cJSON_DeleteItemFromArray(a,0);sends=0;assert(!zones_send(5,123,a,"{\"virtual_wall_info\":[]}")&&sends==3&&word(sent[0])==8&&word(sent[1])==8&&word(sent[0]+4)==0&&word(sent[1]+4)==0);
  cJSON_Delete(a);
  assert(zones_profile_hash("784fbcda505db72675bf01a82f5b02f6eca8cb313a7916176ed7bbf10d7dd912")==2);
  assert(zones_profile_hash("4cf0709919f0e894a5d3ed1c60ca9d6bf11d7c47120077e23f6c13902c5d9a9a")==1);

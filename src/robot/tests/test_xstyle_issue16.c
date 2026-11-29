@@ -1,5 +1,5 @@
 /* X-Style recv_packet/get_system_info layout, checked against ARM disassembly.
- * Runs on ARM inside the QEMU guest; no process-memory writes or drive commands. */
+ * Sparse offline fixtures; no process-memory writes or drive commands. */
 #define main observe_program_main
 #include "../src/zigma_observe.c"
 #undef main
@@ -15,9 +15,13 @@ int main(void){
  assert(!strcmp(get(s,"working_status")->valuestring,"Standby"));assert(number(s,"battery_level")==93);
  assert(number(s,"vendor_clean_area_raw")==123&&number(s,"vendor_clean_time_raw")==45&&number(s,"vendor_error_code")==7);
  assert(cJSON_IsTrue(get(s,"continue_clean"))&&cJSON_IsFalse(get(s,"over_ridge")));assert(number(s,"volume")==10);
- assert(cJSON_IsNull(get(s,"clean_area_m2"))&&cJSON_IsNull(get(s,"clean_time_s")));assert(number(s,"observed_at")==0);
+ assert(number(s,"clean_area_m2")==123&&number(s,"clean_time_s")==2700);assert(!strcmp(get(s,"statistics_units_source")->valuestring,"xstyle_native_history_contract"));assert(number(s,"observed_at")==0);
  assert(number(get(s,"fan"),"level")==3&&cJSON_IsNull(get(get(s,"fan"),"percent")));
  assert(!cached_status_profile(s,fd,&zigma_app_profiles[3]));assert(!cached_zones_at(s,fd,0));
+ /* Preserve raw values and measurement freshness independently of units. */
+ for(int i=0;i<2;i++){a[9]=a[10]=i?65535:0;assert(pwrite(fd,a,sizeof a,p->status)==sizeof a);assert(cached_status_profile(s,fd,p));assert(number(s,"clean_area_m2")==a[9]&&number(s,"clean_time_s")==a[10]*60&&number(s,"vendor_clean_time_raw")==a[10]);assert(number(s,"observed_at")==0);}
+ a[10]=65536;assert(pwrite(fd,a,sizeof a,p->status)==sizeof a);assert(!cached_status_profile(s,fd,p));
+ a[9]=123;a[10]=45;assert(pwrite(fd,a,sizeof a,p->status)==sizeof a);
  init=0;assert(pwrite(fd,&init,4,p->initialized)==4);assert(!cached_status_profile(s,fd,p));
  init=1;assert(pwrite(fd,&init,4,p->initialized)==4);a[3]=101;assert(pwrite(fd,a,sizeof a,p->status)==sizeof a);assert(!cached_status_profile(s,fd,p));
  a[3]=93;a[0]=999;assert(pwrite(fd,a,sizeof a,p->status)==sizeof a);assert(!cached_status_profile(s,fd,p));

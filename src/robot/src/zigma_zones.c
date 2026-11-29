@@ -14,6 +14,7 @@
 #include "cJSON.h"
 /* Exact running-image profiles. Queue receivers may be thread IDs. */
 static int zones_profile_hash(const char *hash){
+ if(!strcmp(hash,"c825795178830ba5097d40c26d9ca0cea37b4b5f3a4b11b582fbb6b4058bb1b6"))return 5;
  if(!strcmp(hash,"2431bc88d36cd71cb673be997706b5ca9cc0ed1ebd7b49b0d8e4546a93903034"))return 4;
  if(!strcmp(hash,"8e323cfe110e4aa78d680b34c6c26a4276ada7869d58f49de64c0440fa551f6c"))return 3;
  if(!strcmp(hash,"784fbcda505db72675bf01a82f5b02f6eca8cb313a7916176ed7bbf10d7dd912"))return 2;
@@ -29,6 +30,7 @@ static bool zones_navigation_hash(const char *hash){
 }
 static bool zones_refresh_pair(const char *app,const char *nav){
  int profile=zones_profile_hash(app);
+ if(profile==5)return !strcmp(nav,"dc9fb51d8858cdd83856faf0ab889edb588c0ded3a39f6b70b27aafbe4fcfade");
  if(profile==4)return !strcmp(nav,"7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7");
  return profile==3?!strcmp(nav,"f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c"):(profile&&zones_navigation_hash(nav));
 }
@@ -65,15 +67,16 @@ static char *zones_robojet_payload(cJSON *zones){
  char *payload=cJSON_PrintUnformatted(o);cJSON_Delete(o);return payload;
 }
 /* Optional walls are an explicit replacement set. Absence preserves native walls. */
-static bool walls_valid(cJSON *walls){
+static bool walls_valid_units(cJSON *walls,bool fractional){
  if(!cJSON_IsArray(walls)||cJSON_GetArraySize(walls)>12)return false;
  cJSON *w;cJSON_ArrayForEach(w,walls){
   cJSON *x=cJSON_GetObjectItemCaseSensitive(w,"x"),*y=cJSON_GetObjectItemCaseSensitive(w,"y");
   if(!cJSON_IsObject(w)||cJSON_GetArraySize(w)!=2||!cJSON_IsArray(x)||!cJSON_IsArray(y)||cJSON_GetArraySize(x)!=2||cJSON_GetArraySize(y)!=2)return false;
-  for(int i=0;i<2;i++){cJSON *a=cJSON_GetArrayItem(x,i),*b=cJSON_GetArrayItem(y,i);if(!cJSON_IsNumber(a)||!cJSON_IsNumber(b)||!isfinite(a->valuedouble)||!isfinite(b->valuedouble)||floor(a->valuedouble)!=a->valuedouble||floor(b->valuedouble)!=b->valuedouble||fabs(a->valuedouble)>20000||fabs(b->valuedouble)>20000)return false;}
+  for(int i=0;i<2;i++){cJSON *a=cJSON_GetArrayItem(x,i),*b=cJSON_GetArrayItem(y,i);if(!cJSON_IsNumber(a)||!cJSON_IsNumber(b)||!isfinite(a->valuedouble)||!isfinite(b->valuedouble)||(!fractional&&(floor(a->valuedouble)!=a->valuedouble||floor(b->valuedouble)!=b->valuedouble))||fabs(a->valuedouble)>20000||fabs(b->valuedouble)>20000)return false;}
   if(cJSON_Compare(cJSON_GetArrayItem(x,0),cJSON_GetArrayItem(x,1),1)&&cJSON_Compare(cJSON_GetArrayItem(y,0),cJSON_GetArrayItem(y,1),1))return false;
  }return true;
 }
+static bool walls_valid(cJSON *walls){return walls_valid_units(walls,false);}
 static char *issue15_zone_payload(cJSON *zones,const char *payload){
  char *base=zones_robojet_payload(zones);if(!base)return NULL;
  cJSON *request=cJSON_Parse(payload),*walls=cJSON_GetObjectItemCaseSensitive(request,"virtual_wall_info");
@@ -83,7 +86,38 @@ static char *issue15_zone_payload(cJSON *zones,const char *payload){
  cJSON_ArrayForEach(w,walls)for(int i=0;i<2;i++){cJSON_AddItemToArray(xs,cJSON_Duplicate(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(w,"x"),i),1));cJSON_AddItemToArray(ys,cJSON_Duplicate(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(w,"y"),i),1));}
  char *out=cJSON_PrintUnformatted(o);cJSON_Delete(o);cJSON_Delete(request);return out;
 }
+/* X-Style: app encoders 0x1cbb4/0x1cea0, navigation handlers 0x71240/
+ * 0x710de. Unclassified float records, in 5cm units, with native Y inverted.
+ * Bypass the app JSON writer: it changes its cache before navigation replies.
+ * Match send_msg_to_hoslam_app 0x19aec: all sends use 4096 zero-padded bytes.
+ * Type16 requests a real configuration reply; never consume the native queue. */
+static size_t xstyle_zone_message(cJSON *items,int vertices,unsigned char text[4096]){
+ uint32_t count=(uint32_t)cJSON_GetArraySize(items),size=8+8*vertices*count;
+ memset(text,0,4096);memcpy(text,&size,4);memcpy(text+4,&count,4);
+ for(uint32_t i=0;i<count;i++)for(int j=0;j<vertices;j++){
+  cJSON *item=cJSON_GetArrayItem(items,i);
+  float x=(float)cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(item,"x"),j)->valuedouble;
+  float y=-(float)cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(item,"y"),j)->valuedouble;
+  memcpy(text+8+8*(vertices*i+j),&x,4);memcpy(text+12+8*(vertices*i+j),&y,4);
+ }return size;
+}
+static int xstyle_zones_send(int q,cJSON *zones,const char *payload){
+ cJSON *request=cJSON_Parse(payload),*walls=cJSON_GetObjectItemCaseSensitive(request,"virtual_wall_info"),*z;
+ if(!request||q<0||(walls&&!walls_valid_units(walls,true))){cJSON_Delete(request);return 1;}
+ cJSON_ArrayForEach(z,zones)if(!cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(z,"can_clean"))||!cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(z,"can_mop"))){cJSON_Delete(request);return 1;}
+ struct {long type;unsigned char text[4096];} message={0,{0}};
+ int rc=0,sent=0;
+ for(int kind=0;kind<2;kind++){
+  if(!kind&&!walls)continue;
+  message.type=kind?6:5;xstyle_zone_message(kind?zones:walls,kind?4:2,message.text);
+  if(msgsnd(q,&message,sizeof message.text,IPC_NOWAIT)){perror(sent?"Partial zone update dispatched":"Zones not dispatched");rc=1;break;}
+  sent++;
+ }
+ if(sent){message.type=16;memset(message.text,0,sizeof message.text);if(msgsnd(q,&message,sizeof message.text,IPC_NOWAIT)){perror("Zone update sent but configuration readback not requested");rc=1;}}
+ cJSON_Delete(request);return rc;
+}
 static int zones_send(int profile,int q,cJSON *zones,const char *payload){
+ if(profile==5)return xstyle_zones_send(q,zones,payload);
  if(profile!=1&&profile!=2&&profile!=3&&profile!=4)return 1;
  struct {long type;unsigned char text[4096];} message={1,{0}};
  if(profile==2){message.type=6;zones_native_message(zones,message.text);}
@@ -118,19 +152,23 @@ int main(int argc,char **argv){
  const char *end; cJSON *o=cJSON_ParseWithOpts(argv[dry?2:1],&end,1);if(!o)return 2;
  cJSON *zones=cJSON_GetObjectItemCaseSensitive(o,"forbidden_zone_info");int valid=cJSON_IsObject(o)&&(cJSON_GetArraySize(o)==3||cJSON_GetArraySize(o)==4)&&cJSON_IsArray(zones)&&cJSON_GetArraySize(zones)<=12;
  cJSON *version=cJSON_GetObjectItemCaseSensitive(o,"ProtocolVersion"),*origin=cJSON_GetObjectItemCaseSensitive(o,"cmd_origin");valid=valid&&cJSON_IsString(version)&&!strcmp(version->valuestring,"1.0")&&cJSON_IsString(origin)&&!strcmp(origin->valuestring,"app");
- cJSON *z;cJSON_ArrayForEach(z,zones){cJSON *x=cJSON_GetObjectItemCaseSensitive(z,"x"),*y=cJSON_GetObjectItemCaseSensitive(z,"y");valid=valid&&cJSON_IsObject(z)&&cJSON_GetArraySize(z)==4&&cJSON_IsArray(x)&&cJSON_IsArray(y)&&cJSON_GetArraySize(x)==4&&cJSON_GetArraySize(y)==4&&cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(z,"can_clean"))&&cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(z,"can_mop"));for(int i=0;i<4;i++){cJSON *a=cJSON_GetArrayItem(x,i),*b=cJSON_GetArrayItem(y,i);if(!cJSON_IsNumber(a)||!cJSON_IsNumber(b)||!isfinite(a->valuedouble)||!isfinite(b->valuedouble)||floor(a->valuedouble)!=a->valuedouble||floor(b->valuedouble)!=b->valuedouble||fabs(a->valuedouble)>20000||fabs(b->valuedouble)>20000)valid=0;}}
+ cJSON *z;cJSON_ArrayForEach(z,zones){cJSON *x=cJSON_GetObjectItemCaseSensitive(z,"x"),*y=cJSON_GetObjectItemCaseSensitive(z,"y");valid=valid&&cJSON_IsObject(z)&&cJSON_GetArraySize(z)==4&&cJSON_IsArray(x)&&cJSON_IsArray(y)&&cJSON_GetArraySize(x)==4&&cJSON_GetArraySize(y)==4&&cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(z,"can_clean"))&&cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(z,"can_mop"));for(int i=0;i<4;i++){cJSON *a=cJSON_GetArrayItem(x,i),*b=cJSON_GetArrayItem(y,i);if(!cJSON_IsNumber(a)||!cJSON_IsNumber(b)||!isfinite(a->valuedouble)||!isfinite(b->valuedouble)||fabs(a->valuedouble)>20000||fabs(b->valuedouble)>20000)valid=0;}}
  cJSON *walls=cJSON_GetObjectItemCaseSensitive(o,"virtual_wall_info");
- valid=valid&&(walls?cJSON_GetArraySize(o)==4&&walls_valid(walls):cJSON_GetArraySize(o)==3);
+ valid=valid&&(walls?cJSON_GetArraySize(o)==4&&walls_valid_units(walls,true):cJSON_GetArraySize(o)==3);
  char *payload=valid?cJSON_PrintUnformatted(o):NULL;if(!payload||strlen(payload)>=4096){cJSON_Delete(o);free(payload);return 2;}
  if(dry){puts(payload);cJSON_Delete(o);free(payload);return 0;}
  key_t key=ftok("/",1);int q=key==(key_t)-1?-1:msgget(key,0);char hash[65];
  int profile=q>=0&&zones_receiver_hash(q,"/root/app_server/wifi_app_server_grit",hash)?zones_profile_hash(hash):0;
  if(!profile){fprintf(stderr,"Unsupported app-server identity; zones not dispatched\n");cJSON_Delete(o);free(payload);return 1;}
- if(walls&&profile!=4){fprintf(stderr,"This adapter has no virtual-wall message format\n");cJSON_Delete(o);free(payload);return 1;}
- if(profile==2||profile==3||profile==4){
+ if(profile!=5){
+  bool integral=true;for(int k=0;k<2;k++){cJSON *item;cJSON_ArrayForEach(item,(k?walls:zones))for(int axis=0;axis<2;axis++){cJSON *v;cJSON_ArrayForEach(v,cJSON_GetObjectItemCaseSensitive(item,axis?"y":"x"))if(floor(v->valuedouble)!=v->valuedouble)integral=false;}}
+  if(!integral){fprintf(stderr,"This adapter requires integer grid coordinates\n");cJSON_Delete(o);free(payload);return 2;}
+ }
+ if(walls&&profile!=4&&profile!=5){fprintf(stderr,"This adapter has no virtual-wall message format\n");cJSON_Delete(o);free(payload);return 1;}
+ if(profile==2||profile==3||profile==4||profile==5){
   key=ftok("/",14);q=key==(key_t)-1?-1:msgget(key,0);
   int nq=q;
-  if(nq<0||!zones_receiver_hash(nq,"/root/hoslam/demo_rplidar",hash)||(profile==4?strcmp(hash,"7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7")!=0:profile==3?strcmp(hash,"f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c")!=0:!zones_navigation_hash(hash))){
+  if(nq<0||!zones_receiver_hash(nq,"/root/hoslam/demo_rplidar",hash)||(profile==5?strcmp(hash,"dc9fb51d8858cdd83856faf0ab889edb588c0ded3a39f6b70b27aafbe4fcfade")!=0:profile==4?strcmp(hash,"7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7")!=0:profile==3?strcmp(hash,"f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c")!=0:!zones_navigation_hash(hash))){
    fprintf(stderr,"Unsupported navigation identity; zones not dispatched\n");cJSON_Delete(o);free(payload);return 1;
   }
  }

@@ -195,7 +195,13 @@ static bool cached_status_profile(cJSON *status,int fd,const struct zigma_app_pr
  if(!strcmp(profile->name,"okami-issue15")){
   /* Native ygclient: CleanTime * 60 -> clean_time_s; CleanArea -> clean_area_m2. */
   replace_value(status,"statistics_units_source",cJSON_CreateString("issue15_native_history_contract"));
- }else if(legacy88||!strcmp(profile->name,"robojet-x-style-issue16")){
+ }else if(!strcmp(profile->name,"robojet-x-style-issue16")){
+  /* Exact X-Style app forwards +36/+40 as CleanArea/CleanTime in both
+   * status and history. Its ygclient (cac314d8) multiplies time by60 at
+   * 0x728d4, emits clean_time_s at 0x72330 and clean_area_m2 at 0x72374.
+   * This establishes units, not a fresh measurement or completed run. */
+  replace_value(status,"statistics_units_source",cJSON_CreateString("xstyle_native_history_contract"));
+ }else if(legacy88){
   /* Retain native counters without asserting unverified physical units. */
   replace_value(status,"clean_area_m2",cJSON_CreateNull());replace_value(status,"clean_time_s",cJSON_CreateNull());
   replace_value(status,"statistics_units_source",cJSON_CreateString("unverified"));
@@ -247,7 +253,7 @@ static bool enrich_zones(cJSON *map){
  if(!cache_pid){return false;}char file[128];if(!zigma_native_process(cache_pid,"/root/app_server/wifi_app_server_grit"))return false;
  const struct zigma_app_profile *profile=zigma_app_profile_process(cache_pid);if(!profile)return false;
  snprintf(file,sizeof(file),"/proc/%d/mem",cache_pid);int fd=open(file,O_RDONLY|O_CLOEXEC);if(fd<0)return false;
- bool ok=!strcmp(profile->name,"robojet-issue08")?cached_robojet_zones(map,fd):!strcmp(profile->name,"okami-issue15")?cached_issue15_zones(map,fd):cached_zones_at(map,fd,profile->zones);
+ bool ok=!strcmp(profile->name,"robojet-issue08")?cached_robojet_zones(map,fd):!strcmp(profile->name,"okami-issue15")?cached_issue15_zones(map,fd):!strcmp(profile->name,"robojet-x-style-issue16")?cached_xstyle_zones(map,fd):cached_zones_at(map,fd,profile->zones);
  close(fd);return ok;
 }
 /* Configuration replies can replace the full map in SHM. Keep raster/path as
@@ -409,7 +415,7 @@ int main(int argc,char **argv){
   static bool issue15=false;issue15=issue15||issue15_navigation();
   static bool xstyle=false;xstyle=xstyle||xstyle_navigation();
   cJSON *active_map=xstyle?read_xstyle_active():issue15?read_issue15_active():NULL;
-  if(issue15&&active_map&&cJSON_IsTrue(get(active_map,"available"))&&enrich_zones(active_map))replace_value(active_map,"warning",cJSON_CreateString("Native map and zones cache. Measurement time unknown; saved-map alignment remains unverified."));
+  if((issue15||xstyle)&&active_map&&cJSON_IsTrue(get(active_map,"available"))&&enrich_zones(active_map))replace_value(active_map,"warning",cJSON_CreateString("Native map and zones cache. Measurement time unknown; saved-map alignment remains unverified."));
   if(xstyle){cJSON_DeleteItemFromObjectCaseSensitive(status,"navigation_pose");cJSON_DeleteItemFromObjectCaseSensitive(status,"native_pose_reports");}
   if(issue15){cJSON *progress=get(active_map,"native_pose_reports");if(progress)replace_value(status,"native_pose_reports",cJSON_Duplicate(progress,1));else cJSON_DeleteItemFromObjectCaseSensitive(status,"native_pose_reports");cJSON_DeleteItemFromObjectCaseSensitive(status,"navigation_pose");cJSON *pose=get(active_map,"navigation_pose");if(pose)replace_value(status,"navigation_pose",cJSON_Duplicate(pose,1));}
   cJSON_DeleteItemFromObjectCaseSensitive(active_map,"native_pose_reports");

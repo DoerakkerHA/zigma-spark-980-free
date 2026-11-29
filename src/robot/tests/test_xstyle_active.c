@@ -35,6 +35,21 @@ int main(void){
  pose[2]=0;at(fd,0x61bcd8,pose,28);r=xstyle_relocation_cache(fd);assert(r&&cJSON_IsFalse(get(r,"pose_available"))&&cJSON_IsNull(get(r,"pose")));cJSON_Delete(r);
  pose[2]=1;putf(pose,4,INFINITY);at(fd,0x61bcd8,pose,28);r=xstyle_relocation_cache(fd);assert(r&&cJSON_IsFalse(get(r,"pose_available")));cJSON_Delete(r);
  guard=0;at(fd,0x61b768,&guard,1);assert(!xstyle_relocation_cache(fd));
+ /* Config cache needs both complete buffers, not the unrelated status flag. */
+ m=cJSON_Parse("{\"source\":\"xstyle_navigation_cache\",\"resolution_m\":0.1,\"map_origin\":[4.5,3.25],\"zones\":[]}");
+ assert(!cached_xstyle_zones(m,fd));
+ uint32_t wp=0x810000,pp=0x811000;unsigned char wall[20]={0},poly[36]={0};
+ put32(wall,0,1);putf(wall,4,-4);putf(wall,8,6);putf(wall,12,8);putf(wall,16,-10);
+ put32(poly,0,1);for(int j=0;j<8;j++)putf(poly,4+4*j,j*2);
+ at(fd,0x45e44,&wp,4);at(fd,wp,wall,sizeof wall);assert(!cached_xstyle_zones(m,fd));
+ at(fd,0x45e48,&pp,4);at(fd,pp,poly,sizeof poly);assert(cached_xstyle_zones(m,fd));
+ cJSON *zs=get(m,"zones"),*w=cJSON_GetArrayItem(zs,0),*pt=cJSON_GetArrayItem(get(w,"points"),0);
+ assert(cJSON_GetArraySize(zs)==2&&cJSON_IsFalse(get(w,"read_only"))&&cJSON_IsFalse(get(cJSON_GetArrayItem(zs,1),"can_mop")));
+ assert(fabs(get(pt,"x")->valuedouble-2.5)<1e-6&&fabs(get(pt,"y")->valuedouble-0.25)<1e-6);
+ putf(poly,4,NAN);at(fd,pp,poly,sizeof poly);assert(!cached_xstyle_zones(m,fd)&&get(m,"zones")==zs);
+ put32(poly,0,65);at(fd,pp,poly,sizeof poly);assert(!cached_xstyle_zones(m,fd));
+ put32(poly,0,0);put32(wall,0,0);at(fd,pp,poly,sizeof poly);at(fd,wp,wall,sizeof wall);assert(cached_xstyle_zones(m,fd)&&cJSON_GetArraySize(get(m,"zones"))==0);
+ cJSON_Delete(m);
  assert(ftruncate(fd,0x61ed24+40)==0);assert(!xstyle_active_cache(fd,p,123));close(fd);
  puts("X-Style active raster, trajectory and separate relocation fixtures: PASS");return 0;
 }
