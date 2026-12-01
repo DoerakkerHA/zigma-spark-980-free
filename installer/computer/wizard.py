@@ -64,7 +64,7 @@ Your robot:
 
    Home Wi-Fi             Robot setup AP
    (your router)          "ROBOT###"
-   192.168.1.x            192.168.99.x
+   e.g. 192.168.1.x       192.168.99.x
         |                 (temporary)
    +----+------+               |
    |           |          Computer, only
