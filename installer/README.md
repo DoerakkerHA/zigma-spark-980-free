@@ -11,20 +11,71 @@ installation, commands, telemetry and map integration; see [current scope and li
 - Download the deployment archive from [GitHub Releases](https://github.com/bultza/zigma-spark-980-free/releases) and extract the entire archive.
 - Use a Windows 10/11 or Linux computer with Wi-Fi and Python 3.10 or later. On Linux, you also need NetworkManager (`nmcli`) and Python's `venv` and `pip`. On Debian or Ubuntu, install `python3-venv` if Python cannot create an environment or bootstrap pip.
 - If Windows blocks `install-from-windows.cmd`, right-click it, open **Properties → General**, and select **Unblock** under **Security** if that option appears.
-- Connect your computer to the Wi-Fi network the robot will use. We are going to emulate the Android app's pairing process, so the wizard needs your computer's IP address on that network before we start. The robot will connect to your Wi-Fi and download the installation files from your computer.
+- Connect your computer to your home Wi-Fi before starting the wizard. We are going to emulate the Android app's pairing process, so the wizard needs your computer's IP address on that network before we start. The robot will join your Wi-Fi and download the installation files from your computer. Read [Wi-Fi networks during installation](#wi-fi-networks-during-installation) to see when to switch networks, and if your home has separate 2.4 GHz and 5 GHz networks or more than one router.
 - The wizard needs internet access on its first run to install Python dependencies. The robot does not need internet access to install Zigma Free. If your router lets you block internet access for the robot while keeping it reachable on your home network, you can do that before installation to avoid contact with the old cloud. The wizard redirects known vendor hostnames in the robot’s `/etc/hosts`. On a robot without SSH, this happens after its first connection to your home Wi-Fi. Direct IP connections are still possible.
+
+## Wi-Fi networks during installation
+
+Usually only two networks take part in the installation:
+
+- **Home Wi-Fi**: the network both devices will use. The robot requires 2.4 GHz. The computer can use either band, as long as both devices can communicate on the same home network (LAN).
+- **Robot setup AP**: `ROBOT###`, a temporary access point the robot opens in pairing mode (`192.168.99.x`, no internet).
+
+Each device moves between them like this:
+
+- **Your computer** starts on home Wi-Fi, connects to the robot setup AP when the wizard asks, and then reconnects to home Wi-Fi automatically.
+- **Your robot** opens the `ROBOT###` setup AP for pairing, then joins home Wi-Fi with the name and password you enter in the wizard.
+
+```
+   Home Wi-Fi             Robot setup AP
+   (your router)          "ROBOT###"
+   192.168.1.x            192.168.99.x
+        |                 (temporary)
+   +----+------+               |
+   |           |          Computer, only
+ Computer    Robot        ~10 s during
+ (any band)  (2.4 GHz)    pairing
+```
+
+### When to switch Wi-Fi
+
+You change the computer's Wi-Fi **once**, by hand, when the wizard prints `NOW: hold the robot POWER button…` together with the diagram below. The wizard switches it back by itself:
+
+```
+Computer:
+ Home ======+            +=====> Home Wi-Fi
+            |   ~10 s    |
+            += ROBOT### =+
+            ^            ^
+ YOU switch here         the wizard switches
+ (step 6 below)          back BY ITSELF
+Robot:
+ pairing mode, opens ROBOT###, then joins home
+ Wi-Fi and downloads from this computer (~60 s)
+```
+
+- Do **not** switch to `ROBOT###` earlier: the wizard first needs your computer's home Wi-Fi address and has to start its download server there.
+- The wizard reconnects to the saved home Wi-Fi profile and waits for the same IP address. If the automatic reconnect fails, it asks you to select home Wi-Fi by hand. You have 45 seconds.
+
+### Optional configurations
+
+Skip this if one Wi-Fi name covers both bands of your router.
+
+- **Separate 2.4 GHz and 5 GHz names on one router** (for example `Home-5G` and `Home-2.4G`): the computer may stay on `Home-5G`. Enter `Home-2.4G` as the robot's Wi-Fi. Both names belong to the same router and the same LAN, so this works. The wizard asks you to type `YES` to confirm when the robot's SSID differs from the computer's.
+- **A second router or access point**: this works only in **access-point (bridge) mode**, so the main router gives every device an address in the same range. If the second router runs its own DHCP/NAT (for example `192.168.0.x` behind `192.168.1.x`), the robot cannot reach your computer, and the wizard refuses downloads from outside the computer's own subnet.
+- **Guest networks with client isolation** never work.
 
 ## Run the wizard
 
 After extracting the deployment archive, open its top-level folder. The Windows and Linux launchers are there.
 
-1. On Windows, double-click `install-from-windows.cmd`. On Linux, open a terminal in the extracted folder and run `sh install-from-linux.sh`. Run the wizard as your regular user.
+1. Make sure the computer is on your home Wi-Fi, not on a `ROBOT###` network. On Windows, double-click `install-from-windows.cmd`. On Linux, open a terminal in the extracted folder and run `sh install-from-linux.sh`. Run the wizard as your regular user.
 2. Choose **New installation** if the wizard offers a choice.
 3. Give your robot a nice name.
-4. Enter the name of your Wi-Fi network, or press Enter to use the detected network. Enter its password when prompted. The password is visible while you type.
-5. When the wizard asks, hold the robot's power button for 10 seconds to enter pairing mode.
-6. Connect the computer to the robot's Wi-Fi access point, named `ROBOT###`.
-7. The wizard sends the pairing settings and reconnects the computer to its saved home network. The robot's access point disappears as the robot joins your home Wi-Fi.
+4. The wizard shows the Wi-Fi overview. Enter the home Wi-Fi name (2.4 GHz SSID) for the robot, or press Enter to use the computer's current network. Enter its password when prompted. The password is visible while you type.
+5. When the wizard prints `NOW: hold the robot POWER button…`, hold the robot's power button for 10 seconds to enter pairing mode.
+6. Only now connect the computer to the robot setup AP, named `ROBOT###`. Stay connected even if your system reports no internet access.
+7. Don't touch the Wi-Fi now. The wizard sends the pairing settings once and reconnects the computer to home Wi-Fi. The robot's access point disappears as the robot joins home Wi-Fi.
 8. Give the robot about a minute to contact the wizard and download the installation files. Leave the wizard running while it waits.
 9. The wizard enables SSH, verifies key-based access, and downloads a backup of the robot's 32 MiB flash. It checks the backup against a second read before installing Zigma Free. This backup already includes the SSH setup. If verification fails, retry or stop and resume later.
 10. Wait for the local-mode checks to pass. If the wizard stops, see [Resume an interrupted installation](#resume-an-interrupted-installation).
