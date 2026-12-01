@@ -44,72 +44,75 @@ def quiet_traces(enabled):
 
 
 # Plain ASCII only: Windows consoles may not render box-drawing characters.
+# Every console line gets a 32-character timestamp prefix (console_output.py),
+# so guide lines stay within 48 columns to fit an 80-column terminal.
 WIFI_GUIDE = r'''
-================================ Wi-Fi overview ================================
-Three Wi-Fi networks take part in this installation:
+================ Wi-Fi overview ================
+Home Wi-Fi: {pc_ssid}
+  The network both devices will use. The robot
+  needs 2.4 GHz; this computer can use either
+  band, as long as both devices can reach each
+  other on the same home network (LAN).
+Your computer ({pc_ip}):
+  Starts on home Wi-Fi, joins the robot setup
+  AP "ROBOT###" only when the wizard says so,
+  then returns to home Wi-Fi by itself.
+Your robot:
+  Opens the temporary setup AP "ROBOT###" for
+  pairing, then joins home Wi-Fi with the name
+  and password you enter below.
 
- [1] COMPUTER Wi-Fi    The network this computer is on now: {pc_ssid}
-                       The robot downloads the installer from {pc_ip}.
- [2] ROBOT Wi-Fi       The 2.4 GHz network the robot will join permanently.
-                       Either the same network as [1], or another network
-                       name (SSID) on the SAME home network (same IP range).
- [3] ROBOT SETUP AP    "ROBOT###", opened by the robot itself in pairing mode
-                       (192.168.99.x, no internet). The computer joins it for
-                       a few seconds ONLY when the wizard tells you to.
+   Home Wi-Fi             Robot setup AP
+   (your router)          "ROBOT###"
+   192.168.1.x            192.168.99.x
+        |                 (temporary)
+   +----+------+               |
+   |           |          Computer, only
+ Computer    Robot        ~10 s during
+ (any band)  (2.4 GHz)    pairing
 
-Typical home setups:
-
- A) One router, one name for both bands             [1] = [2]   OK
-      +---------------------------------+
-      | Router "Home"  (2.4 + 5 GHz)    |  192.168.1.x
-      +---------------------------------+
-         |                     |
-     Computer              Robot (uses 2.4 GHz)
-
- B) One router, separate names per band             [1] != [2]  OK
-      +---------------------------------+
-      | Router "Home-5G"   (5 GHz)      |  same router,
-      |        "Home-2.4G" (2.4 GHz)    |  same 192.168.1.x
-      +---------------------------------+
-         | 5 GHz               | 2.4 GHz
-     Computer on [1]       Robot on [2]
-     "Home-5G"             "Home-2.4G"
-
- C) Two routers / access points                     [1] != [2]
-                 +--------------------+         +-----------------------+
-      Internet --| Router 1 "Home-5G" |--cable--| Router 2 "Home-2.4G"  |
-                 | DHCP 192.168.1.x   |         | access-point mode     |
-                 +--------------------+         +-----------------------+
-                          |                                |
-                 Computer 192.168.1.20             Robot 192.168.1.37
-      OK  only if Router 2 is in access-point/bridge mode, so Router 1
-          gives every device an address in the same range (192.168.1.x).
-      NOT OK if Router 2 runs its own DHCP/NAT (e.g. 192.168.0.x): the robot
-          cannot reach the computer, and the wizard refuses downloads from
-          outside the computer's own subnet.
-      Guest networks with client isolation never work.
-================================================================================
+Optional setups (skip if one Wi-Fi name covers
+both bands):
+- Separate 2.4/5 GHz names on one router, e.g.
+  "Home-5G" and "Home-2.4G": the computer may
+  stay on "Home-5G"; enter "Home-2.4G" for the
+  robot. Same router, same LAN: OK.
+- A second router or access point: OK only in
+  access-point/bridge mode, so every device
+  gets an address in the same range. If it runs
+  its own DHCP/NAT (e.g. 192.168.0.x behind
+  192.168.1.x), the robot cannot reach this
+  computer and the wizard refuses the download.
+- Guest networks with client isolation never
+  work.
+================================================
 '''
 
 SWITCH_GUIDE = r'''
-============================ When to switch Wi-Fi ==============================
- Computer:  [1] ======================+            +======================> [1]
-                                      |  ~10 sec.  |
-                                      +=== [3] ====+
-                                      ^            ^
-                    YOU switch here --+            +-- the wizard switches
-                    (step 2 below)                     back BY ITSELF
- Robot:     ...... pairing mode, opens [3] ..... joins [2], downloads from the
-                                                 computer on [1] (~60 sec.)
+============= When to switch Wi-Fi =============
+Computer:
+ Home ======+            +=====> Home Wi-Fi
+            |   ~10 s    |
+            += ROBOT### =+
+            ^            ^
+ YOU switch here         the wizard switches
+ (step 2 below)          back BY ITSELF
+Robot:
+ pairing mode, opens ROBOT###, then joins home
+ Wi-Fi and downloads from this computer (~60 s)
 
- 1. Hold the robot POWER button for 10 seconds, until it enters pairing mode.
- 2. Connect THIS computer to the robot's own Wi-Fi [3] "ROBOT###".
-    It has no internet; stay connected if the system warns about that.
- 3. Do nothing else. The wizard detects [3], sends the pairing request once
-    and reconnects this computer to [1] "{pc_ssid}" automatically.
-    Never connect the computer to [2] yourself (unless [2] is the same as [1]).
-================================================================================
+1. Hold the robot POWER button for 10 seconds,
+   until it enters pairing mode.
+2. Connect THIS computer to "ROBOT###". It has
+   no internet; stay connected anyway.
+3. Do nothing else. The wizard sends the
+   pairing request once and reconnects this
+   computer to home Wi-Fi by itself:
+   {pc_ssid}
+================================================
 '''
+
+FIVE_GHZ_HINTS = ('5g', '5 g', '6g', '6 g')
 
 
 def print_wifi_guide(network):
@@ -117,25 +120,29 @@ def print_wifi_guide(network):
 
 
 def print_switch_guide(network):
-    print(SWITCH_GUIDE.format(pc_ssid=network.ssid), flush=True)
+    print(SWITCH_GUIDE.format(pc_ssid=repr(network.ssid)), flush=True)
 
 
 def choose_robot_wifi(network):
     print_wifi_guide(network)
-    print(f'Computer Wi-Fi [1]: {network.ssid!r}; installer address: {network.host}.')
-    print('Robot Wi-Fi [2] must offer 2.4 GHz. A shared dual-band SSID is OK if 2.4 GHz is enabled.')
+    print(f'Computer home Wi-Fi: {network.ssid!r}; installer address: {network.host}.')
+    print('The robot needs 2.4 GHz. A shared dual-band SSID is OK if 2.4 GHz is enabled.')
     print('The network name alone cannot prove which bands are available.')
-    if any(hint in network.ssid.lower() for hint in ('5g', '5 g', '6g', '6 g')):
+    if any(hint in network.ssid.lower() for hint in FIVE_GHZ_HINTS):
         print('WARNING: the current network name suggests 5/6 GHz. Do not send a 5/6-GHz-only SSID to the robot.')
-    print('Enter the ROBOT Wi-Fi [2] name (2.4 GHz SSID), or press Enter to use ' + repr(network.ssid) + ':', flush=True)
+    print('Enter the home Wi-Fi name (2.4 GHz SSID) for the robot, or press Enter to use ' + repr(network.ssid) + ':', flush=True)
     ssid = input().strip() or network.ssid
     if not ssid or any(c in ssid for c in '\"\\\r\n'):
         raise ValueError('SSID cannot be empty or contain quotes, backslashes or newlines.')
-    print(f'Robot Wi-Fi [2] selected: {ssid!r}. After pairing, the computer returns to [1] {network.ssid!r}.')
-    print('Both networks must share the same LAN, with no guest/client isolation, so the robot can download from this computer.')
-    if ssid != network.ssid or any(hint in ssid.lower() for hint in ('5g', '5 g', '6g', '6 g')):
-        print(f'[2] {ssid!r} differs from [1] {network.ssid!r}. A device on [2] must get an address in '
-              f'{network.host}/{network.prefix} (setup A/B, or C with Router 2 in access-point mode).')
+    print(f'Robot Wi-Fi selected: {ssid!r}. After pairing, the computer returns to {network.ssid!r}.')
+    print('Both devices must share the same LAN, with no guest/client isolation, so the robot can download from this computer.')
+    differs = ssid != network.ssid
+    if differs:
+        print(f'Robot SSID {ssid!r} differs from the computer SSID {network.ssid!r}. On it, the robot must get an '
+              f'address in {network.host}/{network.prefix} (same router, or a second one in access-point mode).')
+    elif any(hint in ssid.lower() for hint in FIVE_GHZ_HINTS):
+        print(f'The robot will use the same SSID as the computer, {ssid!r}, whose name suggests 5/6 GHz.')
+    if differs or any(hint in ssid.lower() for hint in FIVE_GHZ_HINTS):
         print('Confirm this SSID has 2.4 GHz enabled and can reach this computer. Type YES to continue:', flush=True)
         if input().strip().upper() != 'YES':
             raise ValueError('Wi-Fi selection cancelled before pairing. Connect the PC to your 2.4 GHz network and restart if unsure.')
@@ -143,7 +150,7 @@ def choose_robot_wifi(network):
 
 
 def read_wifi_password(ssid):
-    print(f'Password for ROBOT Wi-Fi [2] {ssid!r}. Characters are VISIBLE while typing; press Enter when finished:', flush=True)
+    print(f'Password for home Wi-Fi {ssid!r}. Characters are VISIBLE while typing; press Enter when finished:', flush=True)
     return input()
 
 
@@ -671,7 +678,7 @@ def main():
         return
     choices = networks()
     if len(choices) != 1:
-        raise ValueError('Start on your HOME Wi-Fi [1], not the robot setup AP [3] "ROBOT###" (192.168.99.x). We need the computer HOME IP first so the robot knows where to download the files after joining your network. Connect to home Wi-Fi and restart; found ' + str(len(choices)) + ' usable home Wi-Fi addresses (exactly one is required).')
+        raise ValueError('Start on your HOME Wi-Fi, not the robot setup AP "ROBOT###" (192.168.99.x). We need the computer HOME IP first so the robot knows where to download the files after joining your network. Connect to home Wi-Fi and restart; found ' + str(len(choices)) + ' usable home Wi-Fi addresses (exactly one is required).')
     network = choices[0]
     print('Home Wi-Fi: ' + network.ssid + '; interface: ' + network.interface + '; IPv4: ' + network.host)
     if args.check:
@@ -746,11 +753,11 @@ def main():
                     if response.read() != script:
                         raise ValueError('Local HTTP/TLS server self-test failed')
                 trace(f'[SELFTEST] {scheme.upper()} PASS. External firewall reachability still requires robot download.')
-            print('Server ready. Waiting up to 10 minutes; the next step starts automatically when the robot setup AP [3] is reachable.')
+            print('Server ready. Waiting up to 10 minutes; the next step starts automatically when the robot setup AP is reachable.')
             print_switch_guide(network)
-            print('NOW: hold the robot POWER button for 10 seconds, then connect this computer to the robot setup AP [3] "ROBOT###".', flush=True)
-            wait_until(ready_ap, 600, 'Robot setup AP [3] not found. No pairing request sent.', label='Robot AP TCP service', quiet=True)
-            print('Robot setup AP [3] found. Do not change Wi-Fi now; the wizard returns to [1] by itself.', flush=True)
+            print('NOW: hold the robot POWER button for 10 seconds, then connect this computer to the robot setup AP "ROBOT###".', flush=True)
+            wait_until(ready_ap, 600, 'Robot setup AP not found. No pairing request sent.', label='Robot AP TCP service', quiet=True)
+            print('Robot setup AP found. Do not change Wi-Fi now; the wizard returns to home Wi-Fi by itself.', flush=True)
             from hosts_guard import before_pairing
             before_pairing(directory)
             config = send_pairing.build_config(robot_ssid, password, 'Redmond', '0086',
@@ -769,7 +776,7 @@ def main():
                 try:
                     network.reconnect()
                 except (OSError, subprocess.SubprocessError):
-                    print(f'Automatic reconnect failed. Select the computer Wi-Fi [1] {network.ssid!r} NOW in system settings.')
+                    print(f'Automatic reconnect failed. Select home Wi-Fi {network.ssid!r} NOW in system settings.')
             wait_until(lambda: restored(network), 45,
                 'Home Wi-Fi/original IP not restored. Reconnect manually; do not resend pairing blindly. '
                 'Session files are saved; see troubleshooting in README.md.', label='Home Wi-Fi and original IPv4', quiet=True)
