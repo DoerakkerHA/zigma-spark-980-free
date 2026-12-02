@@ -27,6 +27,7 @@ On the robot now you have a new tool to command your robot. Run these commands i
 | `zigmactl check-control` | Checks that the local control queue is available without sending a command. |
 | `zigmactl clean [1-3]` | Starts cleaning. The optional suction level is 1 for Quiet, 2 for Normal, or 3 for Strong. The default is 3. |
 | `zigmactl resume [1-3]` | Resumes cleaning using the same suction levels and default. |
+| `zigmactl cleanzone [--dry-run] x,y,w,h` | Starts cleaning one rectangle in the current map. `--dry-run` prints the request without sending it. |
 | `zigmactl pause` | Pauses the current activity. |
 | `zigmactl dock` | Sends the return-to-dock command and returns after dispatch. |
 | `zigmactl dockblock [timeout_s]` | Sends the return-to-dock command and waits for confirmed charging at the dock. |
@@ -39,6 +40,27 @@ On the robot now you have a new tool to command your robot. Run these commands i
 `getvolume` and `setvolume` require a recent observation from Zigma Free. A standalone copy of `zigmactl` on an SSH-only installation can find the control queue while reporting `Current volume unavailable; no change sent`.
 
 The blocking navigation commands default to a 300-second timeout and accept 10 to 3,600 seconds. A successful nonblocking command confirms dispatch. For `goto` and `dock`, check the robot's status to see whether it arrived. The experimental `setheadingblock` command reports that absolute heading control is unsupported and sends no movement.
+
+### Clean a rectangle
+
+```sh
+zigmactl cleanzone --dry-run -20,10,40,30
+zigmactl cleanzone -20,10,40,30
+```
+
+`x,y` is the minimum corner; `w,h` are positive width and height. This example
+covers corners `(-20,10)` and `(20,40)`. All four values must be integers in
+native control-grid units relative to the map origin, using the same coordinate
+frame as the area's internal command. They are not metres or image pixels.
+For Issue15 and X-Style the native control grid is 5 cm per unit, independently
+of the map image resolution. Both corners must be within `-20000..20000`.
+
+The command uses the existing rectangular-cleaning protocol and checks the
+native receiver identity before sending. It does not create or save a no-go
+zone, change suction power, or wait for cleaning to finish. Exit code 0 means
+the request was dispatched (or printed for `--dry-run`), not that physical
+cleaning succeeded. Invalid arguments return 2, receiver/transport failures
+return 1, and another control operation holding the lock returns 6.
 
 ## Web interface
 

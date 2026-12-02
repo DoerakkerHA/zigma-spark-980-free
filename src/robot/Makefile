@@ -228,3 +228,9 @@ test-xstyle-active:
 	mkdir -p build/tests
 	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) tests/test_xstyle_active.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-xstyle-active
 	build/tests/test-xstyle-active
+
+.PHONY: test-cleanzone
+test-cleanzone:
+	mkdir -p build/tests
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) tests/test_cleanzone.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-cleanzone
+	build/tests/test-cleanzone

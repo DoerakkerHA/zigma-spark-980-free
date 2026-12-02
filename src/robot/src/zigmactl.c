@@ -151,8 +151,49 @@ static int ctl_wake_if_asleep(int lock)
 }
 
 
+#include "zigma_area_command.h"
+
+/* Parse the requested x,y,width,height without accepting empty fields,
+ * fractional values, trailing input, or overflow before adding extents. */
+static int ctl_cleanzone(int argc, char **argv)
+{
+    bool dry=argc==4&&!strcmp(argv[2],"--dry-run");
+    if(argc!=(dry?4:3))goto usage;
+    const char *cursor=argv[dry?3:2];
+    long p[4];
+    for(int i=0;i<4;i++){
+        const char *digits=cursor;
+        if(*digits=='-'||*digits=='+')digits++;
+        if(*digits<'0'||*digits>'9')goto usage;
+        char *end;
+        errno=0;
+        p[i]=strtol(cursor,&end,10);
+        if(errno||p[i]<-20000||p[i]>40000)goto usage;
+        if(i<2&&p[i]>20000)goto usage;
+        if(i>=2&&p[i]<=0)goto usage;
+        if(*end!=(i==3?'\0':','))goto usage;
+        cursor=end+(i<3);
+    }
+    p[2]+=p[0];
+    p[3]+=p[1];
+    if(p[2]>20000||p[3]>20000)goto usage;
+    if(dry)return area_command(p,true);
+    int lock=wake_lock();
+    if(lock<0){fprintf(stderr,"Another control operation is running\n");return 6;}
+    int rc=area_command(p,false);
+    close(lock);
+    if(!rc)puts("Area cleaning dispatched; execution not yet confirmed");
+    return rc;
+usage:
+    fprintf(stderr,"Usage: zigmactl cleanzone [--dry-run] x,y,w,h\n"
+                   "Use integer native control-grid coordinates; w and h must be positive, "
+                   "and both corners must be within -20000..20000.\n");
+    return 2;
+}
+
 static int ctl_dispatch(int argc, char **argv)
 {
+    if(argc>=2&&!strcmp(argv[1],"cleanzone"))return ctl_cleanzone(argc,argv);
     if(argc>=2&&!strcmp(argv[1],"wake")){
         if(argc==2)return ctl_wake(false);
         if(argc==3&&!strcmp(argv[2],"--check"))return ctl_wake(true);
@@ -186,7 +227,7 @@ static int ctl_dispatch(int argc, char **argv)
     }
     if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[1], "clean") && strcmp(argv[1], "resume") && strcmp(argv[1], "setfan"))) {
         fprintf(stderr,
-                "Usage: %s {status [--json]|check-control|wake [--check]|clean [1-3]|resume [1-3]|setfan 1-3|pause|dock|reboot|goto x y|gotoblock x y [timeout_s]|dockblock [timeout_s]|drive forward/backward/left/right [duration]|drive stop|hold direction|manual-check|stop|getvolume|setvolume 0-100}\n",
+                "Usage: %s {status [--json]|check-control|wake [--check]|clean [1-3]|resume [1-3]|cleanzone [--dry-run] x,y,w,h|setfan 1-3|pause|dock|reboot|goto x y|gotoblock x y [timeout_s]|dockblock [timeout_s]|drive forward/backward/left/right [duration]|drive stop|hold direction|manual-check|stop|getvolume|setvolume 0-100}\n",
                 argv[0]);
         return 1;
     }

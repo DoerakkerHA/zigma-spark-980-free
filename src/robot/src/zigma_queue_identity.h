@@ -1,3 +1,5 @@
+#ifndef ZIGMA_QUEUE_IDENTITY_H
+#define ZIGMA_QUEUE_IDENTITY_H
 /* Exact native receiver identity for local geometry commands. */
 #include "zigma_native_identity.h"
 #include "mbedtls/sha256.h"
@@ -19,3 +21,5 @@ static inline bool zones_process_hash(int pid,const char *expected,char hash[65]
 static inline bool zones_receiver_hash(int q,const char *expected,char hash[65]){
  struct msqid_ds info;return !msgctl(q,IPC_STAT,&info)&&zones_process_hash(info.msg_lrpid,expected,hash);
 }
+
+#endif
