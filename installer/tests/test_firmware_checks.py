@@ -45,6 +45,42 @@ class FirmwareChecks(unittest.TestCase):
         outcome = next(line for line in result.stdout.splitlines() if line.startswith('RESULT:'))
         return outcome, result.stdout + result.stderr
 
+    def test_issue20_full_and_strict_components(self):
+        # Hash differences reported in diagnostic-20261201-204110-144463.json.
+        observed = {
+            '/root/yg/ygclient': '2bc882825a5d8d56286f5f792add41a842593d292ee059317ff2d3fbc8c95d2e',
+            '/root/etc/init.d/S70yg': 'd700033a380b880f8a68a0d67f80ae012cfdec0733f43ff4f0305bb67bf04a35',
+        }
+        for requested in ('ssh', 'tools', 'full'):
+            result, output = self.run_checks(changed=observed, requested=requested)
+            self.assertEqual(result, 'RESULT:' + requested + ':0:/root/bin:/root/lib:/lib:/usr/lib')
+            self.assertIn('Firmware recognized: zigma-spark-980-issue20-kernel20', output)
+        for path in CATALOG['variants'][BASE]['files']:
+            for value in (None, 'a'*64):
+                changed = dict(observed); changed[path] = value
+                with self.subTest(path=path, value=value):
+                    self.assertTrue(self.run_checks(changed=changed)[0].startswith('RESULT:ssh:1:'))
+        changed = dict(observed)
+        changed.update(CATALOG['variants'][BASE]['native_pairs'][0]['files'])
+        self.assertTrue(self.run_checks(changed=changed)[0].startswith('RESULT:ssh:1:'))
+
+    def test_issue20_preserves_existing_decisions(self):
+        old = copy.deepcopy(CATALOG)
+        variant = old['variants'][BASE]
+        variant['component_profiles'] = [p for p in variant['component_profiles']
+                                        if p['name'] != 'zigma-spark-980-issue20-kernel20']
+        variant.pop('component_selector_files')
+        for base, variant in old['variants'].items():
+            cases = [{}] + [p['files'] for p in variant.get('native_pairs', [])]
+            cases += [p['files'] for p in variant.get('component_profiles', [])]
+            for case in cases:
+                for mutation in ({}, {APP: 'a'*64}, {NAV: None},
+                                 {'/root/etc/init.d/S70yg': 'a'*64}):
+                    changed = dict(case); changed.update(mutation)
+                    with self.subTest(base=base, mutation=mutation):
+                        self.assertEqual(self.run_checks(base, changed=changed, catalog=old)[0],
+                                         self.run_checks(base, changed=changed)[0])
+
     def test_xstyle_issue16_strict_components(self):
         name = "robojet-x-style-issue16-kernel23"
         component = next(p for p in CATALOG['variants'][OVERLAY]['component_profiles'] if p['name'] == name)

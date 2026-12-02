@@ -73,7 +73,33 @@
           },
           "navigation_calibration_template_sha256": "317847c0c71912c8db075a1af2bf22e61632768507c8a978243a9bfdbab73306",
           "note": "ABIR X8 Issue12 direct kernel20 with the exact RoboJet app/navigation pair and ABIR startup/Wi-Fi files. Preserve device-specific numeric navigation calibration. Reconstructed image boot and pairing AP verified with QEMU lab adapters; Full activation, upgrade and original ABIR hardware remain unverified. Forfoxy RC10 patches are not included."
+        },
+        {
+          "name": "zigma-spark-980-issue20-kernel20",
+          "files": {
+            "/dev/mtd1": "c8189701d5e4959d7f2c2e812e655d998cf06dd6988112e7483fdd8636ec82c4",
+            "/dev/mtd2": "b23dbe53462d4fa306d1e261c1a6909ce4787873d169bf01a7fe9064cde8da12",
+            "/dev/mtd3": "48345cb4721ed905ad2e9613730e9b38088d14156ea83a15eb99b09816194243",
+            "/usr/sbin/dropbear": "4384269322e256de64f34cbff3d3a9f08735f86e5a4a27daff3997ad3dcbff06",
+            "/bin/busybox": "101dbf222f6ba88368242e9ce8f83ea90aa3b114772ac3ab70bb0a71c73cbccf",
+            "/etc/init.d/S70user": "dcfe47f7fda31f66bcef490719aff2eb9ac635bfd8a954162367e03acedad2d4",
+            "/etc/inittab": "1fa0bd9865c42c44fa045f63abe7b91fe975180c94964ca32f02cb9f0e4a22b4",
+            "/root/yg/ygclient": "2bc882825a5d8d56286f5f792add41a842593d292ee059317ff2d3fbc8c95d2e",
+            "/root/app_server/daemon": "6af2edd1f967e049cf2ea096dd4b19118d67072ff110ab43e2d323c2aa396107",
+            "/root/app_server/wifi_app_server_grit": "4cf0709919f0e894a5d3ed1c60ca9d6bf11d7c47120077e23f6c13902c5d9a9a",
+            "/root/hoslam/demo_rplidar": "b10fc7b48d1bdb990a2c37b82f7d45fa4fd7358f428f42d58ae885aca2970255",
+            "/root/bin/wpa_supplicant": "f1c4e8601aca30983458b432bdaee106c17eb51b6af68b1ec4a613f59ccb7752",
+            "/root/modules/8189fs.ko": "04eb388d14a53145c7b00790519f084d472b1fee87811c8313b6bc418b9fe208",
+            "/root/lib/libnl.so.1": "9ab8d584e5f3205f24dcaaed049a562183801741f22206650df5d43f3611cb53",
+            "/root/bin/hold380": "8a5a2538c5b21b6916867b2ea4173d45b2a1d9fafbcc16e1f66eb37f7f536e58",
+            "/root/etc/init.d/S70yg": "d700033a380b880f8a68a0d67f80ae012cfdec0733f43ff4f0305bb67bf04a35",
+            "/root/etc/init.d/S99daemon": "8996c8426d0c86b6ac0868a5bc037419bf612914961619fcc83b57788cd38841"
+          },
+          "note": "Issue20 diagnostic confirms the Ciccio kernel20 base and original native pair with the reviewed German ygclient and S70yg hashes. S70yg omits only the 100 ms delay and neutral OOM adjustment. Full installation and cold boot on the owner hardware remain unverified."
         }
+      ],
+      "component_selector_files": [
+        "/root/etc/init.d/S70yg"
       ]
     },
     "ciccia-original-kernel23": {

@@ -389,3 +389,20 @@ The agent reads up to 256 bytes as display text on each About request, outside
 the component verification loop. The web renders it with textContent above the
 project information. Missing/empty labels show Not recorded. No modification
 history or tamper status is produced for this informational file.
+
+### Issue 20: German startup/client on the kernel20 base
+
+The full-install diagnostic attached to [issue 20](https://github.com/bultza/zigma-spark-980-free/issues/20#issuecomment-7355338780)
+identifies the Ciccio kernel20/rootfs base and original app/navigation pair.
+Of the 17 checked files, only `ygclient` and `S70yg` differ from that base;
+both match the reviewed Issue01b hashes. The original-pair result establishes
+the app/navigation hashes even though they are not printed separately.
+
+The `zigma-spark-980-issue20-kernel20` component profile selects the exact native
+pair and `S70yg`, then checks all 17 files strictly, including `ygclient`.
+The original startup script is preserved; its only difference from Ciccio is
+omission of the 100 ms delay and neutral `oom_score_adj=0` assignment after
+starting ygclient. No vendor file replacement is needed for recognition.
+Regression tests cover SSH/Tools/Full acceptance, each missing or changed
+component, a mismatched native pair, and unchanged existing profile decisions.
+Installation, cold boot and operation on the owner's hardware remain unverified.
