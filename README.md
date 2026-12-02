@@ -1,8 +1,8 @@
 # Zigma Free
 
-In August 2026, all Zigma Spark-980 robots lost its WiFi connectivity all over the world. During the investigation, we captured a command delivered through the cloud service that disables the Wi-Fi on the robot (an auto destruct command!). A similar loss of app control affected the Redmond RV-R670S in October, when we found expired TLS certificates on the service's HTTPS endpoints. [Skip to how we discovered access](hack/HISTORY.md) if you’re here for the hack.
+In August 2026, Zigma Spark-980 owners around the world reported losing Wi-Fi connectivity. During the investigation, we captured a command delivered through the cloud service that disables the Wi-Fi on the robot (an auto destruct command!). A similar loss of app control affected the Redmond RV-R670S in October, when we found expired TLS certificates on the service's HTTPS endpoints. To regain control of our robots, we investigated the firmware and found a way to get shell access. [Skip to how we got access](hack/HISTORY.md) if you’re here for the hack.
 
-If you just want to install it on your Zigma (or Redmond, Puron, RoboJet or OKAMI) robots, go directly to the [Installation Manual](installer/README.md)
+If you just want to install it on your Zigma (or a supported Redmond, Puron, RoboJet, ABIR or OKAMI model), go directly to the [Installation Manual](installer/README.md).
 
 The Zigma Spark-980 is a robot vacuum cleaner that uses a LiDAR laser scanner to map your home and navigate as it cleans. It returns to its charging dock on its own and was originally controlled through a mobile app that relied on the manufacturer's cloud service.
 
@@ -16,44 +16,46 @@ Daily cleaning schedules run on the robot's own clock, so they work even without
 
 ## Model compatibility
 
-The installer will be able to access and expose the SSH of your robots for these models, however the "Free-Zigma" app will depend on the status of the project.
+SSH access and Zigma Free feature support depend on the exact firmware variant, not just the model name. Check the [variant dossiers](robot-variants/README.md) for supported features and known limitations.
 
-### Fully compatible models
-- **Zigma Spark-980** - Working in five different known software variants and 2 different hardware (Issue 10) variants
-- **Puron PR10** - Working in two different software variants (See Issue 03 and 01b)
+### Supported models
+- **Zigma Spark-980** - Support for multiple firmware and hardware variants; see the [variant dossiers](robot-variants/README.md).
+- **Puron PR10** - Working in two different software variants (see Issues [03](https://github.com/bultza/zigma-spark-980-free/issues/3) and [01a](robot-variants/puron-issue01a.md))
 - **RoboJet X-One** - Working in one software variant (See Issue 08)
 - **OKAMI U100 Plus** - Working in one software variant (See Issue 09)
 
 ### Partially compatible models
-- **Abir X8** - I need beta testers so please try the installer and report with an issue! (See Issue 12)
+- **RoboJet X-Style** - Support is implemented for the Issue 16 firmware, but active position/heading and saved-map restoration are still unavailable. Beta testers welcome; see the [variant dossier](robot-variants/robojet-x-style-issue16.md).
+- **ABIR X8** - I need beta testers so please try the installer and report with an issue! (See Issue 12)
 
 ### Potentially compatible models
 - **Redmond RV-R670S** - I need beta testers so please try the installer and report with an issue!
-- **RoboJet X-Style** - I need beta testers so please try the installer and report with an issue!
-- **Redmond RV-R650S** - It has not lidar but it should be possible to at least get a SSH terminal.
+- **Redmond RV-R650S** - It has no LiDAR; SSH access remains a possibility to investigate.
 
 ## Features
 
 The web interface and control software run on the robot itself. The original navigation software still handles driving and cleaning. Telegram is optional and requires an internet connection.
 
 - Run weekly cleaning schedules locally using cron.
-- Start, pause, or resume cleaning, or send the robot back to its dock.
+- Synchronize the clock using NTP, with a configurable server in Settings.
+- Start, pause, or resume cleaning, or send the robot back to its dock from SSH, web or Telegram.
 - View the current map, manage protected saved-map copies, and see live LiDAR readings where the firmware profile supports them.
 - Adjust voice volume and manage voice prompts.
 - Access the robot over SSH or control it remotely through Telegram.
+- Make it play music :-D
 
 ![Animated demo of the Zigma Free web interface](images/video_usage.gif)
 
 ## Zigma Spark-980 hardware
-During the investigation I used 3 different robots, the three of them with different software versions and in at least one, a totally different linux partition (I call them "variants"). This makes it particularly difficult because even if they use the same hardware, in some of the robots the internal NOR memory has a permanent flag applied that makes its linux kernel not compatible other robots. We have also learnt (the hard way) that different variants can have different firmwares on the Chassis PCB and you can lose all controllability of the hardware if you put the incorrect firmware as it will not be able to command the MCU (AM380) properly from it main Linux processor (AM580)
+During the investigation I used three robots with different software versions and flash partition layouts. I call these combinations "variants". Even similar hardware can require a different kernel or flash configuration. We also learnt the hard way that variants can have different firmware on the chassis PCB: installing an incompatible Linux firmware can leave the main processor (AM580) unable to control the chassis MCU (AM380) correctly.
 
 The robot has two main PCBs. The **AM580 main logic board** runs Linux, and the **AM380 chassis controller board** handles low-level chassis control.
 
 ![Hardware connections between AM580, AM380, LiDAR and peripherals; GPIO in orange, UART in blue and SPI in purple](docs/hardware-connections.svg)
 
-- **Processor and RAM:** Amicro AM580 (`amicro,am580`). and 64 MiB of DRAM.
+- **Processor and RAM:** Amicro AM580 (`amicro,am580`) and 64 MiB of DRAM.
 - **Storage:** 32 MiB (256 Mbit) of Macronix SPI NOR flash, identified as MX25L25635F/MX25L25645G.
-- **Wi-Fi:** 2.4 GHz Wi-Fi via SDIO. The stock Linux kernel uses the Realtek `rtl8189fs` driver.
+- **Wi-Fi:** 2.4 GHz Wi-Fi via SDIO. The original robots use the Realtek `8189fs` driver. Other hardware variants use `8723ds`, including the [Issue 04 variant](robot-variants/zigma-spark-980-issue04.md).
 - **UART:** The main board exposes a 3.3 V TTL serial console at 115200 baud, 8N1, with no flow control. The stock software takes over the console during boot.
 
 ![Both sides of the AM580 main logic board and AM380 chassis controller board](images/zigma-spark-980-boards.jpg)
@@ -79,7 +81,7 @@ See [Instructions and troubleshooting](USAGE.md) for how to use your brand new r
 We started with the UART console. It let us watch the robot boot, but the factory debug server took over the serial port before we could get a shell. So we wired a Raspberry Pi Pico to the SPI flash, read the memory, and modified the writable partition to start the robot's built-in SSH server.
 
 Later, we worked out how to unlock the UART console and found an easier way to get SSH without opening the robot. The factory Wi-Fi pairing process could download and run a script from a computer on the local network. Once we had shell access, we captured the cloud command that deleted the robot's Wi-Fi settings. We called it the “auto-destruct” command.
-no 
+
 [How we hacked it](hack/HISTORY.md) tells the full story, from the wires on the bench to local control.
 
 ![Raspberry Pi Pico wired to the Spark-980 main logic board to read its SPI flash](images/zigma_NOR_Memory_dump_messy.jpg)
