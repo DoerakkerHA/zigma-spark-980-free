@@ -55,7 +55,7 @@ board still require independent confirmation.
 
 | Route | Evidence and feasibility | Current blocker |
 | --- | --- | --- |
-| Obtain the matching MCU update image (`.afw`) | `upgrade380` parses an image supplied by Linux. An offline decoder could recover its contents without touching the MCU. This obtains distributed firmware, not necessarily the exact installed bytes or per-device data. | No matching MCU image identified in the reviewed original Caccamora filesystem paths. Package format and encryption require further offline analysis. |
+| Obtain the matching MCU update image (`.afw`) | `upgrade380` parses an image supplied by Linux. An offline decoder could recover its contents without touching the MCU. This obtains distributed firmware, not necessarily the exact installed bytes or per-device data. | No matching MCU image identified in the reviewed original Caccamora filesystem paths. The [AFW layout and AES-CBC path](AFW-FORMAT.md) have been inferred from the updater; validation against a real AFW remains pending. |
 | Read through SWD | Primary manufacturer evidence supports investigating this interface. If accessible and readable, it may permit a memory dump. | Exact package/pins, board routing, voltage, debug access state, memory map and read permissions unconfirmed. |
 | UART bootloader | Update transport and message handling have been reverse-engineered locally. | No memory-read command found in the inspected updater. Update capability is not readback capability. |
 | Normal MCU UART / SPI | Navigation has a diagnostic text reader and normal control messages. | No verified arbitrary-memory-read or firmware-dump operation identified. |
@@ -63,15 +63,17 @@ board still require independent confirmation.
 
 ## Why `upgrade380` must not be used as a dumper
 
-See [MCU–Linux communication analysis](../../hack/MCU-Linux-Comms.md).
+See [AFW format and update-path analysis](AFW-FORMAT.md).
 The observed UART update flow is F1/F2 handshake, F3/F4 erase, F5/F6 erase
 status, F7/F8/F9 blocks/acknowledgements, FA/FB completion. With an image prepared,
 a valid handshake can lead automatically to erase. The program also stops
 navigation and manipulates MCU reset signals before transferring firmware.
 
 Its file-reading and decryption routines consume the host's input image; they
-are not evidence of reading firmware back from the MCU. Exported names include
-`set_firmware_data`, `decrypt_data` and `xxtea_decrypt_main`. Reimplementing only
+are not evidence of reading firmware back from the MCU. The MCU path uses `ParseAFWFile`, `DecryAFW` and `decrypt_data` (AES-128-CBC).
+`xxtea_decrypt_main` belongs to the separate Linux application-update path; it
+is not the MCU AFW decoder. See [AFW format, XXTEA and the received updater
+inventory](AFW-FORMAT.md) for offsets, evidence and limitations. Reimplementing only
 the parsing/decryption offline is preferable to invoking the updater to inspect
 an image. No command-line dump/readback mode was identified in the inspected
 usage string and downloader paths; this does not rule out undocumented MCU
