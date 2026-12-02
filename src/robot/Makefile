@@ -211,6 +211,12 @@ test-core-raw-status:
 	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) tests/test_core_raw_status.c src/zigma_local_ipc.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-core-raw-status
 	build/tests/test-core-raw-status
 
+.PHONY: test-geometry-dispatch
+test-geometry-dispatch:
+	mkdir -p build/tests
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DNOR_EMBED tests/test_geometry_dispatch.c src/zigma_nor_backup.c $(CJSON) $(CRYPTO) -lm -o build/tests/test-geometry-dispatch
+	build/tests/test-geometry-dispatch
+
 .PHONY: test-spatial-feedback
 test-spatial-feedback:
 	mkdir -p build/tests

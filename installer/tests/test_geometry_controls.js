@@ -38,3 +38,8 @@ assert(!ctx.geometryIdle({...status,app_server_profile:'zigma-issue04',working_s
 assert(!ctx.geometryIdle({...status,app_server_profile:'zigma-issue04',working_status:'AutoClean'},true));
 assert(!ctx.geometryIdle({...status,app_server_profile:'zigma',working_status:'CleanDone'}));
 assert(!ctx.geometryIdle({...status,app_server_profile:'zigma',working_status:'CleanDone'},true));
+// These names are not emitted by the observer; keep UI and agent state gates aligned.
+for(const working_status of ['FullCharge','ChargeDone']){
+ assert(!ctx.geometryIdle({...status,app_server_profile:'zigma-issue04',working_status}));
+ assert(!ctx.geometryIdle({...status,app_server_profile:'zigma-issue04',working_status},true));
+}
