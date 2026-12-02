@@ -316,6 +316,14 @@ static bool rect_valid(cJSON *r) {
  for(int i=0;i<4;i++){cJSON *n=get(r,keys[i]);if(!cJSON_IsNumber(n)||!isfinite(n->valuedouble))return false;v[i]=n->valuedouble;}
  return v[0]>=0&&v[1]>=0&&v[2]>=2&&v[3]>=2&&v[0]+v[2]<=120&&v[1]+v[3]<=90;
 }
+/* Observer profiles normalize native 4/70 to these same states. This permits
+ * dispatch; it does not assert that a sleeping robot has executed the command. */
+static bool geometry_idle(cJSON *status,bool area){
+ const char *work=str(status,"working_status","");
+ return !strcmp(work,"charging")||!strcmp(work,"PileCharging")||!strcmp(work,"DirCharging")||
+        !strcmp(work,"Standby")||!strcmp(work,"idle")||!strcmp(work,"CleanDone")||
+        !strcmp(work,"Hibernating")||(area&&(!strcmp(work,"Pause")||!strcmp(work,"paused")));
+}
 static bool issue_area(cJSON *body,char *err,size_t cap){
  cJSON *map=NULL,*st=NULL;bool ok=false;char *raw=map_file?read_file(map_file,4*1024*1024):NULL;
  if(raw){map=strict_json(raw);free(raw);}cJSON *r=get(body,"rect"),*context=get(body,"map_context"),*origin=get(map,"map_origin"),*wanted=get(context,"map_origin");
@@ -324,8 +332,8 @@ static bool issue_area(cJSON *body,char *err,size_t cap){
  double v[4];const char *keys[]={"x","y","width","height"};for(int i=0;i<4;i++){cJSON *n=get(r,keys[i]);if(!cJSON_IsNumber(n)||!isfinite(n->valuedouble)||floor(n->valuedouble)!=n->valuedouble){snprintf(err,cap,"Rectangle coordinates must be whole grid cells");goto done;}v[i]=n->valuedouble;}
  if(v[0]<0||v[1]<0||v[2]<2||v[3]<2||v[0]+v[2]>num(map,"width",0)||v[1]+v[3]>num(map,"height",0)){snprintf(err,cap,"Select a valid rectangle inside the map");goto done;}
  double native[4]={v[0]-xy[0],v[1]-xy[1],v[0]+v[2]-xy[0],v[1]+v[3]-xy[1]};for(int i=0;i<4;i++){native[i]*=zigma_control_scale(map);if(!isfinite(native[i])||fabs(native[i]-round(native[i]))>0.0001||fabs(native[i])>20000){snprintf(err,cap,"Rectangle cannot be represented in the native control grid");goto done;}}
- st=status_json();const char *work=str(st,"working_status","unknown");bool available=cJSON_IsTrue(get(st,"fresh"))||(cJSON_IsTrue(get(st,"cache_available"))&&cJSON_IsTrue(get(st,"local_link_active")));
- if(!available||strcmp(str(st,"error","unknown"),"NoError")||(strcmp(work,"PileCharging")&&strcmp(work,"DirCharging")&&strcmp(work,"Standby")&&strcmp(work,"Pause")&&strcmp(work,"charging")&&strcmp(work,"idle")&&strcmp(work,"paused")&&(strcmp(str(st,"app_server_profile",""),"robojet-issue08")||strcmp(work,"Hibernating"))&&(strcmp(str(st,"app_server_profile",""),"zigma-issue04")||(strcmp(work,"CleanDone")&&strcmp(work,"Hibernating"))))){snprintf(err,cap,"Area cleaning requires an idle robot with confirmed local communication and no error");goto done;}
+ st=status_json();bool available=cJSON_IsTrue(get(st,"fresh"))||(cJSON_IsTrue(get(st,"cache_available"))&&cJSON_IsTrue(get(st,"local_link_active")));
+ if(!available||strcmp(str(st,"error","unknown"),"NoError")||!geometry_idle(st,true)){snprintf(err,cap,"Area cleaning requires an idle robot with confirmed local communication and no error");goto done;}
  char values[4][24];for(int i=0;i<4;i++)snprintf(values[i],sizeof(values[i]),"%.0f",native[i]);char *args[]={(char*)area_bin,values[0],values[1],values[2],values[3],NULL};
  if(run_process(args,NULL,0)){snprintf(err,cap,"Area command failed or timed out; check the robot before retrying");goto done;}
  cf_begin("area_clean",st);
@@ -367,8 +375,8 @@ static bool issue_zones(cJSON *body,char *err,size_t cap){
  if(!zone_map_context(map,get(body,"map_context"))||!cJSON_IsArray(get(map,"zones"))||!cJSON_Compare(get(map,"zones"),get(body,"base_zones"),1))goto done;
  if(pending_target&&same_zones(get(map,"zones"),pending_target))pending_until=0;
  if(time(NULL)<pending_until){snprintf(err,cap,"Waiting for the previous zone update. Review the map before retrying");goto done;}
- st=status_json();const char *work=str(st,"working_status","");bool ready=cJSON_IsTrue(get(st,"fresh"))||(cJSON_IsTrue(get(st,"cache_available"))&&cJSON_IsTrue(get(st,"local_link_active")));
- if(!ready||strcmp(str(st,"error","unknown"),"NoError")||(strcmp(work,"charging")&&strcmp(work,"PileCharging")&&strcmp(work,"DirCharging")&&strcmp(work,"Standby")&&strcmp(work,"idle")&&((strcmp(str(st,"app_server_profile",""),"robojet-issue08")&&strcmp(str(st,"app_server_profile",""),"robojet-x-style-issue16"))||strcmp(work,"Hibernating"))&&(strcmp(str(st,"app_server_profile",""),"zigma-issue04")||(strcmp(work,"CleanDone")&&strcmp(work,"Hibernating"))))){snprintf(err,cap,"Zone editing requires an idle robot with confirmed local communication and no error");goto done;}
+ st=status_json();bool ready=cJSON_IsTrue(get(st,"fresh"))||(cJSON_IsTrue(get(st,"cache_available"))&&cJSON_IsTrue(get(st,"local_link_active")));
+ if(!ready||strcmp(str(st,"error","unknown"),"NoError")||!geometry_idle(st,false)){snprintf(err,cap,"Zone editing requires an idle robot with confirmed local communication and no error");goto done;}
  const char *op=str(body,"operation","");int count=cJSON_GetArraySize(get(map,"zones")),index=num(body,"index",-1);
  if(strcmp(op,"add")&&strcmp(op,"update")&&strcmp(op,"delete")){snprintf(err,cap,"Unknown zone operation");goto done;}
  if(strcmp(op,"add")&&(!cJSON_IsNumber(get(body,"index"))||get(body,"index")->valuedouble!=index||index<0||index>=count)){snprintf(err,cap,"Select an existing zone");goto done;}

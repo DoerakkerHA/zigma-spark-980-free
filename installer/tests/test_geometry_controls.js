@@ -8,7 +8,7 @@ const detail={available:true,map_id:'11',width:320,height:320,grid_origin:[240,8
 const status={app_server_profile:'robojet-issue08',working_status:'Hibernating',capabilities:{map_edit:true},cache_available:true,local_link_active:true,error:'NoError'};
 ctx.app={map,detailMap:detail,status,mapView:'detailed',connected:true};
 assert(ctx.editableMapFrame());assert(ctx.zoneEditingReady());assert(ctx.geometryIdle(status,true));
-assert(!ctx.geometryIdle({...status,app_server_profile:'zigma'},true));
+assert(ctx.geometryIdle({...status,app_server_profile:'zigma'},true));
 assert(!ctx.geometryIdle({...status,working_status:'AutoClean'},true));
 // Click on detailed (120,100) -> native (-120,20) -> live (24,79).
 vm.runInContext('function geometry(){return {scale:2,left:10,top:20,rect:{left:5,top:7}}}',ctx);
@@ -22,24 +22,27 @@ ctx.app.mapView='geometry';assert(!ctx.editableMapFrame());
 ctx.app.mapView='detailed';ctx.app.map={...map,zones_read_only:true};assert(!ctx.zoneEditingReady());
 console.log('Detailed/live coordinate transforms, frame mismatch, reset, relocation, hibernation and read-only guards: PASS');
 
-assert(ctx.geometryIdle({...status,app_server_profile:'robojet-x-style-issue16'}));
-assert(!ctx.geometryIdle({...status,app_server_profile:'robojet-x-style-issue16'},true));
-// zigma-issue04 docked after a clean (CleanDone, later Hibernating): both no-go zone editing and area cleaning are allowed.
+// Use the observer catalogue so every supported app profile is covered.
+const profiles=[...fs.readFileSync(path.join(__dirname,'../../src/robot/src/zigma_app_profile.h'),'utf8').matchAll(/\{"([^"\n]+)","[0-9a-f]{64}"/g)].map(m=>m[1]);
+assert(profiles.length>=6);
 ctx.app.map=map;
-for(const working_status of ['CleanDone','Hibernating']){
- const docked={...status,app_server_profile:'zigma-issue04',working_status};
- assert(ctx.geometryIdle(docked));
- assert(ctx.geometryIdle(docked,true));
- ctx.app.status=docked;assert(ctx.zoneEditingReady());
- ctx.app.status={...docked,error:'SomeError'};assert(!ctx.zoneEditingReady());
+for(const app_server_profile of profiles){
+ for(const working_status of ['CleanDone','Hibernating','Standby','PileCharging','DirCharging']){
+  const ready={...status,app_server_profile,working_status};
+  assert(ctx.geometryIdle(ready));assert(ctx.geometryIdle(ready,true));
+  ctx.app.status=ready;assert(ctx.zoneEditingReady());
+  for(const overrides of [{error:'SomeError'},{cache_available:false},{local_link_active:false}]){
+   ctx.app.status={...ready,...overrides};assert(!ctx.zoneEditingReady());
+  }
+  ctx.app.status={...ready,fresh:true,cache_available:false,local_link_active:false};assert(ctx.zoneEditingReady());
+ }
+ for(const working_status of ['AutoClean','PlanningRect','Relocation','unknown','FullCharge','ChargeDone']){
+  const blocked={...status,app_server_profile,working_status};
+  assert(!ctx.geometryIdle(blocked));assert(!ctx.geometryIdle(blocked,true));
+  ctx.app.status=blocked;assert(!ctx.zoneEditingReady());
+ }
+ const paused={...status,app_server_profile,working_status:'Pause'};
+ assert(!ctx.geometryIdle(paused));assert(ctx.geometryIdle(paused,true));
 }
-ctx.app.status=status;
-assert(!ctx.geometryIdle({...status,app_server_profile:'zigma-issue04',working_status:'AutoClean'}));
-assert(!ctx.geometryIdle({...status,app_server_profile:'zigma-issue04',working_status:'AutoClean'},true));
-assert(!ctx.geometryIdle({...status,app_server_profile:'zigma',working_status:'CleanDone'}));
-assert(!ctx.geometryIdle({...status,app_server_profile:'zigma',working_status:'CleanDone'},true));
-// These names are not emitted by the observer; keep UI and agent state gates aligned.
-for(const working_status of ['FullCharge','ChargeDone']){
- assert(!ctx.geometryIdle({...status,app_server_profile:'zigma-issue04',working_status}));
- assert(!ctx.geometryIdle({...status,app_server_profile:'zigma-issue04',working_status},true));
-}
+assert(!ctx.geometryIdle(null));assert(!ctx.geometryIdle({},true));
+console.log(`Normalized idle states and zone readiness: ${profiles.length} app profiles PASS`);

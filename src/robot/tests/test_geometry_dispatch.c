@@ -3,6 +3,7 @@
 #include "../src/zigma_agent.c"
 #undef main
 #include <assert.h>
+#include "../src/zigma_app_profile.h"
 
 static const char *map_fixture="{\"available\":true,\"zones_available\":true,\"map_id\":\"11\",\"width\":100,\"height\":100,\"map_origin\":[0,0],\"zones\":[]}";
 
@@ -52,22 +53,23 @@ int main(int argc,char **argv){
   else{assert(argc==2);cJSON *wire=cJSON_Parse(argv[1]);assert(wire&&cJSON_GetArraySize(get(wire,"forbidden_zone_info"))==1);cJSON_Delete(wire);kind="zones\n";}
   FILE *f=fopen(getenv("GEOMETRY_TEST_LOG"),"a");assert(f);fputs(kind,f);assert(!fclose(f));return 0;
  }
+ for(size_t profile_index=0;profile_index<sizeof zigma_app_profiles/sizeof *zigma_app_profiles;profile_index++){
+ const char *profile=zigma_app_profiles[profile_index].name;
  for(int area=0;area<2;area++){
   const char *allowed[]={"CleanDone","Hibernating","Standby","PileCharging","DirCharging"};
   for(size_t i=0;i<sizeof allowed/sizeof *allowed;i++)
-   for(int freshness=0;freshness<2;freshness++)check_case(argv[0],"zigma-issue04",allowed[i],area,"NoError",freshness,false,true);
+   for(int freshness=0;freshness<2;freshness++)check_case(argv[0],profile,allowed[i],area,"NoError",freshness,false,true);
   const char *rejected[]={"AutoClean","PlanningRect","Relocation","unknown","FullCharge","ChargeDone"};
-  for(size_t i=0;i<sizeof rejected/sizeof *rejected;i++)check_case(argv[0],"zigma-issue04",rejected[i],area,"NoError",1,false,false);
+  for(size_t i=0;i<sizeof rejected/sizeof *rejected;i++)check_case(argv[0],profile,rejected[i],area,"NoError",1,false,false);
   for(int i=0;i<2;i++){
-   check_case(argv[0],"zigma-issue04",allowed[i],area,"SomeError",0,false,false);
-   check_case(argv[0],"zigma-issue04",allowed[i],area,"NoError",2,false,false);
-   check_case(argv[0],"zigma-issue04",allowed[i],area,"NoError",3,false,false);
-   check_case(argv[0],"zigma-issue04",allowed[i],area,"NoError",1,true,false);
-   check_case(argv[0],"zigma",allowed[i],area,"NoError",1,false,false);
+   check_case(argv[0],profile,allowed[i],area,"SomeError",0,false,false);
+   check_case(argv[0],profile,allowed[i],area,"NoError",2,false,false);
+   check_case(argv[0],profile,allowed[i],area,"NoError",3,false,false);
+   check_case(argv[0],profile,allowed[i],area,"NoError",1,true,false);
   }
-  check_case(argv[0],"zigma-issue04","Pause",area,"NoError",1,false,area);
-  check_case(argv[0],"robojet-issue08","Hibernating",area,"NoError",1,false,true);
-  check_case(argv[0],"robojet-x-style-issue16","Hibernating",area,"NoError",1,false,!area);
+  check_case(argv[0],profile,"Pause",area,"NoError",1,false,area);
+
  }
- puts("Geometry dispatch: Issue04 states, profile isolation, freshness, errors, map identity and exact dispatch PASS");return 0;
+ }
+ puts("Geometry dispatch: all app profiles, normalized states, freshness, errors, map identity and exact dispatch PASS");return 0;
 }

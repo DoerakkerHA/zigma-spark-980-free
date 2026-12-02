@@ -153,17 +153,23 @@ static void status_fan(cJSON *status,int raw,int percent){
  if(percent>=0&&percent<=100)cJSON_AddNumberToObject(fan,"percent",percent);else cJSON_AddNullToObject(fan,"percent");
  cJSON_AddItemToObject(status,"fan",fan);
 }
-/* Only this exact app profile has a verified robot_work_state symbol.
- * The system-info cache can retain CleanDone even during a subsequent clean.
- * Two equal reads establish consistency, not sensor measurement freshness. */
+/* Read the profile's verified state source, not a model-specific UI exception.
+ * Zigma/Issue04 can rewrite system-info state to CleanDone; work_state retains
+ * the received state. Other layouts select their reviewed source in the table.
+ * Two equal reads establish consistency, never a new sensor timestamp. */
 static void cached_work_state(cJSON *status,int fd,const struct zigma_app_profile *profile){
- if(profile!=&zigma_app_profiles[0])return;
+ if(!profile)return;
+ bool separate=profile->work_state!=profile->status;
+ replace_value(status,"working_status_source",cJSON_CreateString(separate?"robot_work_state_cache":"app_server_cache"));
  int32_t a=-1,b=-2;
- if(!memory_read(fd,0x48eac,&a,4)||!memory_read(fd,0x48eac,&b,4)||a!=b||!strcmp(vendor_state(a),"unknown")){
+ uint32_t initialized=0,again=0;
+ if(!profile->work_state||!memory_read(fd,profile->initialized,&initialized,4)||initialized!=1||
+    !memory_read(fd,profile->work_state,&a,4)||!memory_read(fd,profile->work_state,&b,4)||a!=b||
+    !memory_read(fd,profile->initialized,&again,4)||again!=1||!strcmp(vendor_state(a),"unknown")){
   replace_value(status,"working_status",cJSON_CreateString("unknown"));
+  replace_value(status,"working_state_code",cJSON_CreateNull());
   replace_value(status,"observed_at",cJSON_CreateNumber(0));return;
  }
- replace_value(status,"working_status_source",cJSON_CreateString("robot_work_state_cache"));
  replace_value(status,"working_state_code",cJSON_CreateNumber(a));
  replace_value(status,"working_status",cJSON_CreateString(vendor_state(a)));
  if(a!=number(status,"vendor_state_code"))replace_value(status,"observed_at",cJSON_CreateNumber(0));
@@ -221,16 +227,31 @@ static int open_cache(void){
  snprintf(path,sizeof(path),"/proc/%d/mem",cache_pid);return open(path,O_RDONLY);
 }
 #include "zigma_puron_settings.h"
-static void enrich_status(cJSON *status){
- const struct zigma_app_profile *profile=zigma_app_profile_process(cache_pid);if(!profile)return;
- int fd=open_cache();if(fd<0)return;
- bool ok;
+/* All variant-specific reads end here; consumers receive one state contract. */
+static bool cached_app_status(cJSON *status,int fd,const struct zigma_app_profile *profile){
+ if(!profile)return false;
  replace_value(status,"app_server_profile",cJSON_CreateString(profile->name));
+ bool ok;
  if(!strcmp(profile->name,"puron")){
   ok=cached_puron_status(status,fd);cached_puron_settings(status,fd);
  }else ok=cached_status_profile(status,fd,profile);
  if(ok)cached_work_state(status,fd,profile);
- close(fd);if(!ok)return;
+ else{
+  /* A known profile with an unreadable/uninitialized cache must not leave
+   * yesterday's log state looking like the current robot state. */
+  replace_value(status,"working_status",cJSON_CreateString("unknown"));
+  replace_value(status,"working_state_code",cJSON_CreateNull());
+  replace_value(status,"working_status_source",cJSON_CreateString("unavailable"));
+  replace_value(status,"observed_at",cJSON_CreateNumber(0));
+ }
+ return ok;
+}
+static void enrich_status(cJSON *status){
+ const struct zigma_app_profile *profile=zigma_app_profile_process(cache_pid);if(!profile)return;
+ int fd=open_cache();
+ bool ok=cached_app_status(status,fd,profile);
+ if(fd>=0)close(fd);
+ if(!ok)return;
  /* Queue activity is link evidence, never a timestamp for this status block. */
  key_t key=ftok("/",15);int q=key==(key_t)-1?-1:msgget(key,0);struct msqid_ds info;
  if(q>=0&&!msgctl(q,IPC_STAT,&info)&&info.msg_rtime>0){
