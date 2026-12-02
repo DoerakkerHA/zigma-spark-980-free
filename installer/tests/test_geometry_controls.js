@@ -24,11 +24,17 @@ console.log('Detailed/live coordinate transforms, frame mismatch, reset, relocat
 
 assert(ctx.geometryIdle({...status,app_server_profile:'robojet-x-style-issue16'}));
 assert(!ctx.geometryIdle({...status,app_server_profile:'robojet-x-style-issue16'},true));
-
-// zigma-issue04 docked after a clean (CleanDone, later Hibernating): zone editing allowed, area cleaning unchanged.
+// zigma-issue04 docked after a clean (CleanDone, later Hibernating): both no-go zone editing and area cleaning are allowed.
+ctx.app.map=map;
 for(const working_status of ['CleanDone','Hibernating']){
- assert(ctx.geometryIdle({...status,app_server_profile:'zigma-issue04',working_status}));
- assert(!ctx.geometryIdle({...status,app_server_profile:'zigma-issue04',working_status},true));
+ const docked={...status,app_server_profile:'zigma-issue04',working_status};
+ assert(ctx.geometryIdle(docked));
+ assert(ctx.geometryIdle(docked,true));
+ ctx.app.status=docked;assert(ctx.zoneEditingReady());
+ ctx.app.status={...docked,error:'SomeError'};assert(!ctx.zoneEditingReady());
 }
+ctx.app.status=status;
 assert(!ctx.geometryIdle({...status,app_server_profile:'zigma-issue04',working_status:'AutoClean'}));
+assert(!ctx.geometryIdle({...status,app_server_profile:'zigma-issue04',working_status:'AutoClean'},true));
 assert(!ctx.geometryIdle({...status,app_server_profile:'zigma',working_status:'CleanDone'}));
+assert(!ctx.geometryIdle({...status,app_server_profile:'zigma',working_status:'CleanDone'},true));
