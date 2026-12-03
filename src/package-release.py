@@ -97,6 +97,7 @@ def stage_package(root, label="dev"):
     )
     (root / 'BUILD.md').write_text(build_guide)
     copy(REPO / 'installer/README.md', 'README.md')
+    copy(REPO / 'installer/PAIRING_DHCP_HANDOVER.md', 'PAIRING_DHCP_HANDOVER.md')
     for action in ('install', 'upgrade'):
         name = action + '-from-windows.cmd'
         (root / name).write_bytes(('@echo off\r\ncall "%~dp0computer\\' + name + '" %*\r\n').encode())
