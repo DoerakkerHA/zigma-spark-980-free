@@ -3,7 +3,7 @@
  * The published logical ID is NOT the MAP_<slot> file number.
  * No IPC, writes, guessed raster transform or live-measurement claim. */
 static cJSON *issue15_spatial_cache(int fd,const struct navigation_profile *profile){
- if(!profile||strcmp(profile->sha256,"7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7"))return NULL;
+ if(!profile||strcmp(profile->sha256,"74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6"))return NULL;
  const uint32_t base=0x718ae0,guard_address=0x718ad8;
  unsigned char guard=0,again=0,a[28],b[28],reloc=0,reloc_again=0;
  uint32_t id=0,id_again=0;

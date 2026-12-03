@@ -52,7 +52,8 @@ int main(void){
  one=0;assert(pwrite(fd,&one,4,0x3cbd8)==4);assert(!cached_issue15_zones(map,fd));
  cJSON_Delete(map);cJSON_Delete(s);close(fd);
  char spatial[]="/tmp/okami-spatial-XXXXXX";fd=mkstemp(spatial);assert(fd>=0);unlink(spatial);
- const struct navigation_profile *nav=navigation_profile_hash("7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7");
+ assert(!navigation_profile_hash("7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7")); /* Damaged build is not the supported profile. */
+ const struct navigation_profile *nav=navigation_profile_hash("74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6");
  unsigned char g=1,block[28]={0},relo=1;uint32_t id=1234;float xy[3]={1.25f,-2.5f,3.0f},correction=1.0f;
  block[1]=block[2]=1;memcpy(block+4,xy,12);memcpy(block+24,&correction,4);
  assert(pwrite(fd,&g,1,0x718ad8)==1);assert(pwrite(fd,block,28,0x718ae0+0xcc)==28);

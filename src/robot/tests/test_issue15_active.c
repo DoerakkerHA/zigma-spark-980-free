@@ -7,7 +7,7 @@ static void putf(unsigned char *b,int off,float v){memcpy(b+off,&v,4);}
 static void write_at(int fd,uint32_t address,const void *p,size_t n){assert(pwrite(fd,p,n,address)==(ssize_t)n);}
 int main(void){
  char file[]="/tmp/issue15-active-XXXXXX";int fd=mkstemp(file);assert(fd>=0);unlink(file);
- const struct navigation_profile *p=navigation_profile_hash("7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7");
+ const struct navigation_profile *p=navigation_profile_hash("74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6");
  unsigned char debug_guard=1;uint32_t mark=100;
  write_at(fd,0x77dfc0,&debug_guard,1);write_at(fd,0x77df88,&mark,4);
  cJSON *progress=issue15_pose_progress(fd,p,123,1000);assert(progress&&!cJSON_IsTrue(get(progress,"advance_observed"))&&!cJSON_IsTrue(get(progress,"progress_recent")));cJSON_Delete(progress);

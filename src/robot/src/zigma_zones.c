@@ -31,7 +31,7 @@ static bool zones_navigation_hash(const char *hash){
 static bool zones_refresh_pair(const char *app,const char *nav){
  int profile=zones_profile_hash(app);
  if(profile==5)return !strcmp(nav,"dc9fb51d8858cdd83856faf0ab889edb588c0ded3a39f6b70b27aafbe4fcfade");
- if(profile==4)return !strcmp(nav,"7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7");
+ if(profile==4)return !strcmp(nav,"74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6");
  return profile==3?!strcmp(nav,"f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c"):(profile&&zones_navigation_hash(nav));
 }
 #include "zigma_queue_identity.h"
@@ -168,7 +168,7 @@ int main(int argc,char **argv){
  if(profile==2||profile==3||profile==4||profile==5){
   key=ftok("/",14);q=key==(key_t)-1?-1:msgget(key,0);
   int nq=q;
-  if(nq<0||!zones_receiver_hash(nq,"/root/hoslam/demo_rplidar",hash)||(profile==5?strcmp(hash,"dc9fb51d8858cdd83856faf0ab889edb588c0ded3a39f6b70b27aafbe4fcfade")!=0:profile==4?strcmp(hash,"7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7")!=0:profile==3?strcmp(hash,"f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c")!=0:!zones_navigation_hash(hash))){
+  if(nq<0||!zones_receiver_hash(nq,"/root/hoslam/demo_rplidar",hash)||(profile==5?strcmp(hash,"dc9fb51d8858cdd83856faf0ab889edb588c0ded3a39f6b70b27aafbe4fcfade")!=0:profile==4?strcmp(hash,"74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6")!=0:profile==3?strcmp(hash,"f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c")!=0:!zones_navigation_hash(hash))){
    fprintf(stderr,"Unsupported navigation identity; zones not dispatched\n");cJSON_Delete(o);free(payload);return 1;
   }
  }

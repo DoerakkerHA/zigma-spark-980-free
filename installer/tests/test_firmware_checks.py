@@ -113,6 +113,17 @@ class FirmwareChecks(unittest.TestCase):
         cp['navigation_startup_alternative_sha256'] = 'bad'
         with self.assertRaises(ValueError): installer.firmware_checks(invalid)
 
+    def test_issue15_reconstructed_navigation_identity(self):
+        repaired = "74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6"
+        damaged = "7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7"
+        for name in ('okami-u100-plus-issue15-kernel11', 'ciccia-okami-issue15-kernel23'):
+            with self.subTest(name=name):
+                self.assertEqual(CATALOG['variants'][name]['files'][NAV], repaired)
+                result, _ = self.run_checks(name=name, changed={NAV: repaired})
+                self.assertEqual(result, 'RESULT:full:0:/usr/bin:/usr/lib:/lib')
+                result, _ = self.run_checks(name=name, changed={NAV: damaged})
+                self.assertTrue(result.startswith('RESULT:ssh:1:'))
+
     def test_okami_issue15_strict_base(self):
         name = 'okami-u100-plus-issue15-kernel11'
         result, output = self.run_checks(name=name)

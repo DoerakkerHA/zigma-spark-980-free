@@ -11,7 +11,7 @@ static const struct navigation_profile navigation_profiles[]={
  {"robojet-issue08-map-only","f793e93abb85a1a7b1cbe8cec1f53b2c6d9aac7c21c8fb3b956f460fe693f88c",0,0,0,0},
  /* Recognized only: passive pose/laser RAM contract is not established.
   * Saved-map previews use the independent read-only file decoder. */
- {"okami-issue15-telemetry-only","7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7",0,0,0,0},
+ {"okami-issue15-telemetry-only","74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6",0,0,0,0},
  /* Exact X-Style pair, no reviewed navigation RAM or command contract. */
  {"robojet-x-style-issue16-telemetry-only","dc9fb51d8858cdd83856faf0ab889edb588c0ded3a39f6b70b27aafbe4fcfade",0,0,0,0}
 };

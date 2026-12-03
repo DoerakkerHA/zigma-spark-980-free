@@ -276,6 +276,12 @@ That gave us a place to read the ranges without stopping navigation. On the supp
 
 Reading the LiDAR is of no use to the user, but... this was the cooolest part :-D.
 
+### The amazing recovery of a corrupted executable from issue #15
+
+In [issue #15](https://github.com/bultza/zigma-spark-980-free/issues/15), an OKAMI U100 Plus kept crashing when it tried to clean. With ChatGPT helping us analyse the binaries, we found a missing 4-KiB page in its navigation executable. It held Ceres C++ function tables and type information, and we reconstructed it from a RoboJet X-One executable by translating its pointers to the OKAMI build. The owner tested the result and confirmed that the robot drives and cleans again! This amazes me and terrifies me equially with how powerfull the IA tools are becoming. This was just not copypasting 4kB from another binaries but also adapting the pointers, understanding all the pages following a binary executable without any available source code.
+
+[Read the recovery story and technical analysis](ISSUE15-EXECUTABLE-RECOVERY.md): where the page was missing, where the donor data came from, how we inferred the final 276 bytes, and what the repair restored.
+
 ## Try it on your robot
 
 - [Manual hack](MANUAL-HACK.md) covers the SSH access procedure.

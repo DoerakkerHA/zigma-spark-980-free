@@ -13,7 +13,7 @@ static void issue15_progress_update(struct issue15_progress_state *s,bool valid,
 static cJSON *issue15_pose_progress(int fd,const struct navigation_profile *p,unsigned long long generation,unsigned long long now){
  static struct issue15_progress_state state;
  unsigned char guard=0,again=0;uint32_t value=0,check=0;
- bool valid=p&&!strcmp(p->sha256,"7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7")&&
+ bool valid=p&&!strcmp(p->sha256,"74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6")&&
   memory_read(fd,0x77dfc0,&guard,1)&&guard==1&&memory_read(fd,0x77df88,&value,4)&&
   memory_read(fd,0x77df88,&check,4)&&value==check&&memory_read(fd,0x77dfc0,&again,1)&&guard==again;
  issue15_progress_update(&state,valid,generation,value,now);

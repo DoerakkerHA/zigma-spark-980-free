@@ -24,7 +24,7 @@ static bool issue15_map_identity(uint32_t *id){
  DIR *d=opendir("/proc");if(!d)return false;struct dirent *e;uint32_t pid=0,n;bool duplicate=false;
  while((e=readdir(d)))if(map_id(e->d_name,&n)&&n>1&&zigma_native_process(n,"/root/hoslam/demo_rplidar")){if(pid){duplicate=true;break;}pid=n;}
  closedir(d);
- char hash[65],path[64];if(!pid||duplicate||!zones_process_hash(pid,"/root/hoslam/demo_rplidar",hash)||strcmp(hash,"7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7"))return false;
+ char hash[65],path[64];if(!pid||duplicate||!zones_process_hash(pid,"/root/hoslam/demo_rplidar",hash)||strcmp(hash,"74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6"))return false;
  snprintf(path,sizeof path,"/proc/%u/mem",pid);int fd=open(path,O_RDONLY|O_CLOEXEC);bool ok=fd>=0&&issue15_map_identity_fd(fd,id);if(fd>=0)close(fd);return ok;
 }
 static const unsigned char robojet_import_prefix[]={0xf0,0xb5,0x04,0x46,0xa1,0xb0,0x00,0x28,0x38,0xd0,0x36,0x49};

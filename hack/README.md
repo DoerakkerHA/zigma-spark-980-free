@@ -19,6 +19,9 @@ Zigma Free setup, follow the [installation guide](../installer/README.md).
 4. [Original UART boot capture](uart-boot-original.txt): the stock boot output
    referenced by the history, including U-Boot, kernel startup and native
    services. It is a historical capture, not a log of your current installation.
+5. [The amazing recovery of a corrupted executable from issue #15](ISSUE15-EXECUTABLE-RECOVERY.md):
+   reconstructing a missing 4-KiB Ceres page from another firmware build, with
+   exact offsets, pointer translation and the owner-confirmed return to cleaning.
 
 ## Cloud command capture
 

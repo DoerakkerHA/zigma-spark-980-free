@@ -15,7 +15,7 @@ static bool issue15_grid_point(double x,double y,double ox,double oy,double reso
  return *gx>=0&&*gy>=0&&*gx<w&&*gy<h;
 }
 static cJSON *issue15_active_cache(int fd,const struct navigation_profile *profile,unsigned long long generation){
- if(!profile||strcmp(profile->sha256,"7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7"))return NULL;
+ if(!profile||strcmp(profile->sha256,"74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6"))return NULL;
  unsigned char guard=0,again=0,meta[68],check[68],trajectory[36],tcheck[36];
  const uint32_t map_address=0x718fa0+0x5a4,trajectory_address=0x71880c;
  if(!memory_read(fd,0x718f90,&guard,1)||guard!=1||!memory_read(fd,map_address,meta,sizeof meta)||!memory_read(fd,trajectory_address,trajectory,sizeof trajectory))return NULL;
@@ -66,7 +66,7 @@ static cJSON *issue15_active_cache(int fd,const struct navigation_profile *profi
 }
 static bool issue15_navigation(void){
  const struct navigation_profile *p=nav_pid?navigation_profile_process(nav_pid):NULL;
- return p&&!strcmp(p->sha256,"7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7");
+ return p&&!strcmp(p->sha256,"74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6");
 }
 static cJSON *read_issue15_active(void){
  cJSON *o=NULL,*progress=NULL;char file[64];unsigned long long generation=zigma_start_ticks(nav_pid);

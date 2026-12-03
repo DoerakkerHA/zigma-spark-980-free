@@ -1,6 +1,6 @@
 # okami-u100-plus — Issue 15
 
-[All robot variants](README.md) · Documentation snapshot: 2026-11-29 · Firmware identity: `okami-u100-plus-issue15-kernel11`
+[All robot variants](README.md) · Documentation snapshot: 2026-12-03 · Firmware identity: `okami-u100-plus-issue15-kernel11`
 
 ## 1. Summary and compatibility
 
@@ -31,6 +31,10 @@ Linux 4.14.14 **#11**, **direct** flash layout, **issue15** native protocol fami
 
 ## 2. Identity and provenance
 
+The supported navigation identity is now the reconstructed executable (`74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6`). The owner [confirmed on 2026-12-02](https://github.com/bultza/zigma-spark-980-free/issues/15#issuecomment-7357799990) that driving, cleaning and the clean/dock buttons work without the previous SIGSEGV. The received executable (`7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7`) had a missing 4-KiB Ceres table page and is retained below only as historical dump provenance, not as an accepted navigation build. Installation does not repair or replace vendor binaries automatically. The Issue15 kernel11 and Ciccia kernel23 profiles now require the repaired hash; other variant identities are unchanged.
+
+This confirmation does not validate every feature: the owner separately reports fan/volume behavior and missing position telemetry. Those limitations are not resolved by changing the profile hash.
+
 | Property | Value |
 | --- | --- |
 | Case | okami-u100-plus/issue-15 |
@@ -38,7 +42,7 @@ Linux 4.14.14 **#11**, **direct** flash layout, **issue15** native protocol fami
 | Component/native pair | base pair |
 | Kernel | Linux 4.14.14 #11 |
 | App SHA-256 | `2431bc88d36cd71cb673be997706b5ca9cc0ed1ebd7b49b0d8e4546a93903034` |
-| Navigation SHA-256 | `7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7` |
+| Navigation SHA-256 | `74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6` |
 | Wi-Fi executables | /usr/bin |
 | Wi-Fi library search | /usr/lib:/lib |
 | Hardware identity | Model/case name identifies provenance; a shared executable is not proof of identical MCU, LiDAR or calibration. |
@@ -96,7 +100,7 @@ These are the installer’s reviewed expected hashes, with component overrides a
 | /root/etc/init.d/S70yg | `c45204d779ed198802d6402505fcf21b25ec63aa01b9d212e8fa09cdf5aa72cc` |
 | /root/etc/init.d/S99daemon | `047fb052bce3b0a9dbe9719d6e5d30154596a47400d691cf19d9af863f298993` |
 | /root/etc/udhcpc.script | `7f9428aae1e5f35592b21e418c3d366cc91c7c6e58e07a02771d929f1a0f8a7a` |
-| /root/hoslam/demo_rplidar | `7c9cbd01f1f115252ac5af002e7e17c8fcff745a3d43fe20a7dbc124f6672bc7` |
+| /root/hoslam/demo_rplidar | `74781c54f9f95f30a2783d3a156fd47aaa5e40a16840ddd9281071e0c03317c6` |
 | /root/modules/8189fs.ko | `1b20e5720dba89ae0d29f06c5af8ae39ee5e2205ef72039c5ec4f9149c490ecc` |
 | /root/yg/ygclient | `ce73b4c04b012c7ea57d0e46b8bacd20ab4110596093205fa62cce86b5c77d39` |
 | /usr/bin/hostapd | `17f9aa7ba04653d10026b815a3ee97bb407cae9ca2ee5d542bc975b86848174f` |
