@@ -43,6 +43,9 @@ For an individual component, run `make -C src/robot TARGET` using a target from 
 
 The version header is generated from `src/robot/versions.json`. The browser assets are copied directly into the deployment archive.
 
+For the experimental wake command, its recovery behavior and exit codes, see
+[Wake implementation and limits](robot/WAKE.md).
+
 ## No-go zone adapter profiles
 
 `zigma-zones-arm` V1.3 verifies the executable identity and SHA-256 of the app-server queue receiver. The original `4cf07099…` profile retains its type 1 JSON command. The Puron `784fbcda…` profile accepts either the original `b10fc7b4…` or the known Puron `6b7b1109…` navigation receiver and sends classified quadrilaterals directly on the navigation queue: type 6 applies the complete set; one type 16 request reads the resulting configuration back through the native app-server. Unknown identities are rejected. Editing with Puron navigation is enabled at the owner's request for user validation; the physical edit/delete test so far used original navigation with the Puron app-server.
@@ -214,6 +217,22 @@ after reboot but did not republish its live grid, so full reload remains unvalid
 [native import and validation](../robot-variants/robojet-x-one-issue08.md). No native IPC is
 sent by catalog or preview operations. Synthetic regression tests: `make -C src/robot test-map-formats
 test-map-native`. No private maps are included in the repository.
+
+#### Pending map restoration guard
+
+The agent hides map geometry while a native restore awaits confirmation. Previously, a persisted restore could keep hiding every map indefinitely, including a valid map loaded on a later boot after the native confirmation log had rotated.
+
+Agent V1.39 can mark an old restore `superseded` when all of these hold:
+
+- A map publication is timestamped at least 600 seconds after the restore request and is not in the future.
+- Its nonzero ID matches the current native map identity.
+- It is available and contains a complete raster with valid dimensions greater than 1 × 1.
+
+Elapsed time alone does not release the guard. Missing, old, ID-zero, incomplete or identity-mismatched maps remain hidden. Clear operations retain their existing behavior.
+
+The original restore metadata is retained, with the observed map ID and completion time. `superseded` is not a successful restore: the agent neither retries commands nor runs restore cleanup on this path. The web reports that distinction. Normal confirmation handling remains available for recent restores.
+
+Validation: `make -C src/robot test-map-reset free-zigma-agent-arm`; `node --check src/web/app.js`. The regression covers stale/future publications, identity mismatch, zero ID, missing availability, malformed raster dimensions, clear operations and the terminal guard state. These checks do not test physical navigation.
 
 ### RoboJet geometry controls (agent V1.30, observer V1.20)
 

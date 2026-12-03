@@ -109,6 +109,7 @@ The Linux boot stack is a separate part of the roadmap. It includes U-Boot, the 
 The plan is to replace components in stages and test cleaning, mapping, docking, and recovery after each major change.
 
 ## Extra Guides
+- [Hacking documentation](hack/README.md) provides a reading guide to the investigation, access tools and original boot capture.
 - [Manual hack](hack/MANUAL-HACK.md) explains how to enable and verify SSH access on your own robot.
 
 ## License

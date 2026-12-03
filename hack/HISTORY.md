@@ -177,7 +177,7 @@ rm -rf /root/yg/etc/wpa_supplicant.conf && killall wpa_supplicant && killall ygc
 
 From that moment on, I could only start cleaning with the buttons on the robot or the IR remote. I thought about using an Arduino and an IR LED to send the command every day, but then I would need one for each robot.
 
-We later reproduced the same reply from a computer by sending an empty `update_shadow` message to the cloud service. The reply matched the one captured on the robot byte for byte. The computer only inspected the reply. The capture confirmed that the service delivered it, and we could not tell who or what had triggered it.
+We later reproduced the same reply from a computer by sending an empty `update_shadow` message to the cloud service. The reply matched the one captured on the robot byte for byte. The computer only inspected the reply. The [PC capture script and guide](WIFI-SHUTDOWN-CAPTURE.md) document how to reproduce that comparison. The capture confirmed that the service delivered it, and we could not tell who or what had triggered it.
 
 Two things worried me. The first was that a command delivered through the service could take the robot offline. The second was that the command did not have to be about Wi-Fi at all. The `upload_log` handler passed the received command through `run_cmd()` to `popen()`, which runs it through a shell. That made me wonder what else someone with access to that message path could do with the robots, including using them in a denial-of-service attack. That was a possibility we considered.
 

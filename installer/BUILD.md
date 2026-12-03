@@ -155,6 +155,9 @@ The wizard first verifies the full completion marker, the bundle hash, and the a
 
 The computer has up to 90 seconds to verify pinned SSH, the pending trial state, the local control queue, and an authenticated response from `/api/status` on port 8765. These checks issue no cleaning command. If they pass, the wizard runs `activate accept`. The robot checks that the trial is still valid, the local services are healthy, the vendor client and supervisor are stopped, and the web service responds locally. The wizard confirms the accepted state, shows the access token, and offers to open the dashboard. It saves the dashboard URL in `connection.txt` and closes the temporary server.
 
+For the transition from the native pairing DHCP server to managed networking,
+see [Pairing DHCP handover](PAIRING_DHCP_HANDOVER.md).
+
 ### 7. Recover if activation is interrupted
 
 An unaccepted trial expires back to vendor mode. A boot check also clears an interrupted trial on the next boot. The wizard records failed checks in `trial-failure-*.json` in the computer's session folder. If SSH is still unreachable after the check window, it can ask for a manual restart and retry activation once after verifying the new boot and pinned SSH identity. The wizard does not send a reboot command.
